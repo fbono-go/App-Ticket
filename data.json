@@ -1,6 +1,6 @@
 {
-  "_version": 4,
-  "_actualizado": "2026-11-04",
+  "_version": 5,
+  "_actualizado": "2026-11-30",
   "sectores": [
     {
       "sector_id": 1,
@@ -114,11 +114,6 @@
     {
       "id": 141,
       "nombre": "Martin Galuppo",
-      "tipo": "Oficial"
-    },
-    {
-      "id": 245,
-      "nombre": "Brandon Villalba",
       "tipo": "Oficial"
     },
     {
@@ -275,6 +270,21 @@
       "id": 432,
       "nombre": "Leonardo Becerra",
       "tipo": "Oficial"
+    },
+    {
+      "id": 438,
+      "nombre": "Gaston López Proveedor ",
+      "tipo": "Proveedor"
+    },
+    {
+      "id": 437,
+      "nombre": "CICLER ",
+      "tipo": "Proveedor"
+    },
+    {
+      "id": 440,
+      "nombre": "Ernesto Maiocco Proveedor",
+      "tipo": "Proveedor"
     }
   ],
   "instituciones": [
