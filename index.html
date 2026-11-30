@@ -1223,6 +1223,25 @@ async function apiPut(path,body){
   }
   return r.json();
 }
+/**
+ * Deriva un ticket. Zammad rechaza con un 422 genérico ("Error ID ... contact your
+ * administrator") cuando el pedido intenta volver a "nuevo" un ticket que ya está
+ * en proceso, que es lo que pasa al pasar un ticket de un proveedor a otro. En ese
+ * caso se reintenta sin tocar el estado: el dueño y la prioridad sí se cambian.
+ * Devuelve el estado que quedó (null = no se tocó). Si el reintento también falla,
+ * se muestra ese error, que es el verdadero.
+ */
+async function derivarTicketZammad(tid,payload){
+  try{
+    await apiPut('/tickets/'+tid,payload);
+    return payload.state_id;
+  }catch(e){
+    if(payload.state_id!==1 || !/PUT 422/.test(e.message)) throw e;
+    const {state_id,...sinEstado}=payload;
+    await apiPut('/tickets/'+tid,sinEstado);
+    return null;
+  }
+}
 async function apiPost(path,body){
   const r=await fetch(PROXY+'/api/v1'+path,{
     method:'POST',
@@ -1918,19 +1937,18 @@ async function confirmarManual(){
   if(!selectedOwnerId||!selectedPrioId) return;
   showOverlay('Derivando en Zammad...');
   let ok=0,err=0;
-  const esProveedor = infoUsuario(selectedOwnerId).tipo === 'Proveedor';
-  let nuevoEstado;
-  if(cerrarAlDerivar)      nuevoEstado = 4;
-  else if(esProveedor)     nuevoEstado = 1;
-  else                     nuevoEstado = 2;
+  // Todo ticket derivado sale como «nuevo» (salvo que se cierre al derivar).
+  const nuevoEstado = cerrarAlDerivar ? 4 : 1;
   const payload={owner_id:selectedOwnerId,priority_id:selectedPrioId,group_id:2,state_id:nuevoEstado};
   const derivadosOk=[];
+  const estadoReal={};
   let primerError='';
   for(const tk of manualTickets){
     const tid=tk.id || (tk.dataset?tk.dataset.id:null);
     if(!tid) continue;
     try {
-      await apiPut('/tickets/'+tid,payload);
+      const quedo=await derivarTicketZammad(tid,payload);
+      estadoReal[String(tid)]= quedo===null ? tk.state_id : quedo;
       ok++;
       derivadosOk.push(tk);
     } catch(e){err++;if(!primerError) primerError='#'+(tk.number||tid)+' · '+e.message;console.error('Error ticket '+tid,e);}
@@ -1949,7 +1967,7 @@ async function confirmarManual(){
   const idsDerivados=derivadosOk.map(t=>String(t.id||(t.dataset&&t.dataset.id)));
   allTickets=allTickets.map(t=>{
     if(idsDerivados.includes(String(t.id))){
-      return {...t, owner_id:selectedOwnerId, priority_id:selectedPrioId, state_id:nuevoEstado, owner_name:selectedOwnerName};
+      return {...t, owner_id:selectedOwnerId, priority_id:selectedPrioId, state_id:estadoReal[String(t.id)]??nuevoEstado, owner_name:selectedOwnerName};
     }
     return t;
   }).filter(t=>!(cerrarAlDerivar && idsDerivados.includes(String(t.id))));
@@ -1960,6 +1978,8 @@ async function confirmarManual(){
   document.getElementById('done-title').textContent=ok+' ticket'+(ok!==1?'s ':' ')+accion;
   let sub='Asignado'+(ok!==1?'s':'')+' a '+escapeHtml(selectedOwnerName)+(err>0?' · '+err+' con error':'');
   if(primerError) sub+='<br><span style="font-size:12px;color:var(--red);">'+escapeHtml(primerError)+'</span>';
+  const sinTocarEstado=derivadosOk.filter(t=>estadoReal[String(t.id)]!==nuevoEstado).length;
+  if(sinTocarEstado) sub+='<br><span style="font-size:12px;color:var(--text2);">'+sinTocarEstado+' quedó'+(sinTocarEstado!==1?'aron':'')+' en el estado que tenía: Zammad no deja volver un ticket en proceso a “nuevo”.</span>';
   if(avisarCreador){
     sub+='<br><span style="font-size:12px;color:var(--text2);">📧 '+avisos+' aviso(s) enviado(s)'
       +(avisoErr>0?' · '+avisoErr+' con error':'')
@@ -2088,12 +2108,12 @@ async function ejecutarAuto(){
     const ownerId=parseInt(item.querySelector('.ci-owner').value);
     const prioId=parseInt(item.querySelector('.ci-prio').value);
     if(!ownerId){ err++; continue; }
-    const esProv=infoUsuario(ownerId).tipo==='Proveedor';
-    const estado=esProv?1:2;
+    const estado=1;   // todo ticket derivado sale como «nuevo»
     try{
-      await apiPut('/tickets/'+tid,{owner_id:ownerId, priority_id:prioId, group_id:2, state_id:estado});
+      const quedo=await derivarTicketZammad(tid,{owner_id:ownerId, priority_id:prioId, group_id:2, state_id:estado});
+      const previo=allTickets.find(t=>String(t.id)===String(tid));
       ok++;
-      derivados.push({id:tid, ownerId, prioId, estado, ownerName:infoUsuario(ownerId).nombre});
+      derivados.push({id:tid, ownerId, prioId, estado:quedo===null?(previo?previo.state_id:estado):quedo, ownerName:infoUsuario(ownerId).nombre});
     }catch(e){err++;if(!primerError) primerError='#'+tid+' · '+e.message;console.error('Error ticket '+tid,e);}
   }
   const map={}; derivados.forEach(d=>map[String(d.id)]=d);

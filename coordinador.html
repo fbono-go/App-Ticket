@@ -1139,9 +1139,29 @@ async function apiPut(path,body){
   });
   if(!r.ok){
     const txt=await r.text();
-    throw new Error('Error PUT '+r.status+': '+txt.substring(0,100));
+    let motivo=txt;
+    try{ const j=JSON.parse(txt); motivo=j.error_human||j.error||txt; }catch(_){}
+    throw new Error('Error PUT '+r.status+': '+String(motivo).substring(0,220));
   }
   return r.json();
+}
+/**
+ * Deriva un ticket. Zammad puede rechazar con un 422 genérico ("Error ID ... contact
+ * your administrator") cuando el pedido intenta volver a "nuevo" un ticket que ya
+ * está en proceso. En ese caso se reintenta sin tocar el estado: el dueño y la
+ * prioridad sí se cambian. Devuelve el estado que quedó (null = no se tocó). Si el
+ * reintento también falla, se muestra ese error, que es el verdadero.
+ */
+async function derivarTicketZammad(tid,payload){
+  try{
+    await apiPut('/tickets/'+tid,payload);
+    return payload.state_id;
+  }catch(e){
+    if(payload.state_id!==1 || !/PUT 422/.test(e.message)) throw e;
+    const {state_id,...sinEstado}=payload;
+    await apiPut('/tickets/'+tid,sinEstado);
+    return null;
+  }
 }
 async function apiPost(path,body){
   const r=await fetch(PROXY+'/api/v1'+path,{
@@ -1852,24 +1872,24 @@ async function confirmarManual(){
   if(!selectedOwnerId||!selectedPrioId) return;
   showOverlay('Derivando en Zammad...');
   let ok=0,err=0;
-  const esProveedor = infoUsuario(selectedOwnerId).tipo === 'Proveedor';
   const supDestino = SECTORES.find(s=>s.ref_id===selectedOwnerId); // ¿es un supervisor de mantenimiento?
-  let nuevoEstado;
-  if(cerrarAlDerivar)      nuevoEstado = 4;
-  else if(esProveedor || supDestino) nuevoEstado = 1;
-  else                     nuevoEstado = 2;
+  // Todo ticket derivado sale como «nuevo» (salvo que se cierre al derivar).
+  const nuevoEstado = cerrarAlDerivar ? 4 : 1;
   const payload={owner_id:selectedOwnerId,priority_id:selectedPrioId,state_id:nuevoEstado};
   // index.html de cada supervisor pide los tickets de SU sector: se lo pasamos a su sector para que le aparezca.
   if(supDestino) payload.sector=String(supDestino.sector_id);
   const derivadosOk=[];
+  const estadoReal={};
+  let primerError='';
   for(const tk of manualTickets){
     const tid=tk.id || (tk.dataset?tk.dataset.id:null);
     if(!tid) continue;
     try {
-      await apiPut('/tickets/'+tid,Object.assign({group_id:tk.group_id||2},payload));
+      const quedo=await derivarTicketZammad(tid,Object.assign({group_id:tk.group_id||2},payload));
+      estadoReal[String(tid)]= quedo===null ? tk.state_id : quedo;
       ok++;
       derivadosOk.push(tk);
-    } catch(e){err++;console.error('Error ticket '+tid,e);}
+    } catch(e){err++;if(!primerError) primerError='#'+(tk.number||tid)+' · '+e.message;console.error('Error ticket '+tid,e);}
   }
 
   let avisos=0, avisoErr=0, sinEmail=0;
@@ -1882,10 +1902,10 @@ async function confirmarManual(){
       catch(e){ avisoErr++; console.error('Error email ticket '+tk.id, e); }
     }
   }
-  const idsDerivados=manualTickets.map(t=>String(t.id||(t.dataset&&t.dataset.id)));
+  const idsDerivados=derivadosOk.map(t=>String(t.id||(t.dataset&&t.dataset.id)));
   allTickets=allTickets.map(t=>{
     if(idsDerivados.includes(String(t.id))){
-      return {...t, owner_id:selectedOwnerId, priority_id:selectedPrioId, state_id:nuevoEstado, owner_name:selectedOwnerName};
+      return {...t, owner_id:selectedOwnerId, priority_id:selectedPrioId, state_id:estadoReal[String(t.id)]??nuevoEstado, owner_name:selectedOwnerName};
     }
     return t;
   }).filter(t=>!(cerrarAlDerivar && idsDerivados.includes(String(t.id))));
@@ -1895,6 +1915,9 @@ async function confirmarManual(){
   const accion=cerrarAlDerivar?'derivado'+(ok!==1?'s':'')+' y cerrado'+(ok!==1?'s':''):'derivado'+(ok!==1?'s':'');
   document.getElementById('done-title').textContent=ok+' ticket'+(ok!==1?'s ':' ')+accion;
   let sub='Asignado'+(ok!==1?'s':'')+' a '+escapeHtml(selectedOwnerName)+(err>0?' · '+err+' con error':'');
+  if(primerError) sub+='<br><span style="font-size:12px;color:var(--red);">'+escapeHtml(primerError)+'</span>';
+  const sinTocarEstado=derivadosOk.filter(t=>estadoReal[String(t.id)]!==nuevoEstado).length;
+  if(sinTocarEstado) sub+='<br><span style="font-size:12px;color:var(--text2);">'+sinTocarEstado+' quedó'+(sinTocarEstado!==1?'aron':'')+' en el estado que tenía: Zammad no deja volver un ticket en proceso a “nuevo”.</span>';
   if(avisarCreador){
     sub+='<br><span style="font-size:12px;color:var(--text2);">📧 '+avisos+' aviso(s) enviado(s)'
       +(avisoErr>0?' · '+avisoErr+' con error':'')
@@ -2017,19 +2040,19 @@ async function ejecutarAuto(){
   const items=Array.from(document.querySelectorAll('#conf-list .ci'));
   if(!items.length) return;
   showOverlay('Derivando tickets...');
-  let ok=0,err=0; const derivados=[];
+  let ok=0,err=0,primerError=''; const derivados=[];
   for(const item of items){
     const tid=item.dataset.id;
     const ownerId=parseInt(item.querySelector('.ci-owner').value);
     const prioId=parseInt(item.querySelector('.ci-prio').value);
     if(!ownerId){ err++; continue; }
-    const esProv=infoUsuario(ownerId).tipo==='Proveedor';
-    const estado=esProv?1:2;
+    const estado=1;   // todo ticket derivado sale como «nuevo»
+    const previo=allTickets.find(t=>String(t.id)===String(tid));
     try{
-      await apiPut('/tickets/'+tid,{owner_id:ownerId, priority_id:prioId, group_id:(allTickets.find(t=>String(t.id)===String(tid))||{}).group_id||2, state_id:estado});
+      const quedo=await derivarTicketZammad(tid,{owner_id:ownerId, priority_id:prioId, group_id:(previo||{}).group_id||2, state_id:estado});
       ok++;
-      derivados.push({id:tid, ownerId, prioId, estado, ownerName:infoUsuario(ownerId).nombre});
-    }catch(e){err++;console.error('Error ticket '+tid,e);}
+      derivados.push({id:tid, ownerId, prioId, estado:quedo===null?(previo?previo.state_id:estado):quedo, ownerName:infoUsuario(ownerId).nombre});
+    }catch(e){err++;if(!primerError) primerError='#'+tid+' · '+e.message;console.error('Error ticket '+tid,e);}
   }
   const map={}; derivados.forEach(d=>map[String(d.id)]=d);
   allTickets=allTickets.map(t=>{
@@ -2040,7 +2063,7 @@ async function ejecutarAuto(){
   renderDashboard();
   hideOverlay();
   document.getElementById('done-title').textContent=ok+' ticket'+(ok!==1?'s derivados':' derivado');
-  document.getElementById('done-sub').textContent='Asignados con ayuda de IA.'+(err>0?' · '+err+' con error':'');
+  document.getElementById('done-sub').textContent='Asignados con ayuda de IA.'+(err>0?' · '+err+' con error':'')+(primerError?' · '+primerError:'');
   _show('s-done');
   history.pushState({screen:'s-done'}, '');
   const ticketsDerivados = derivados.map(d=>allTickets.find(t=>String(t.id)===String(d.id))).filter(Boolean);
