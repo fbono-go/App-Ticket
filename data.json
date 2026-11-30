@@ -1,5 +1,5 @@
 {
-  "_version": 6,
+  "_version": 7,
   "_actualizado": "2026-11-30",
   "sectores": [
     {
@@ -289,7 +289,7 @@
     {
       "id": 436,
       "nombre": "Gustavo lucena",
-      "tipo": "Oficial"
+      "tipo": "Proveedor"
     }
   ],
   "instituciones": [
