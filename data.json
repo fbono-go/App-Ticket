@@ -1,5 +1,5 @@
 {
-  "_version": 5,
+  "_version": 6,
   "_actualizado": "2026-11-30",
   "sectores": [
     {
@@ -285,6 +285,11 @@
       "id": 440,
       "nombre": "Ernesto Maiocco Proveedor",
       "tipo": "Proveedor"
+    },
+    {
+      "id": 436,
+      "nombre": "Gustavo lucena",
+      "tipo": "Oficial"
     }
   ],
   "instituciones": [
