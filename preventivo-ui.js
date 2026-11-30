@@ -1699,6 +1699,7 @@
           <button type="button" class="prev-signo" aria-label="Cambiar signo (más o menos)"
                   onclick="PREV.signo(this, '${esc(k)}')">±</button>
         </div>
+        <div class="prev-hint" id="prev-rg-${esc(k)}" style="display:none;color:#b3261e;font-weight:600"></div>
         ${c.ayuda ? `<div class="prev-hint">${esc(c.ayuda)}</div>` : ''}</div>`;
     }
     if (c.tipo_campo === 'si_no') {
@@ -1756,7 +1757,27 @@
     const c = checklistActual.find((x) => claveDe(x) === clave);
     const valor = texto === '' || texto === null ? null : Number(String(texto).replace(',', '.'));
     if (c) escribir(c, Number.isFinite(valor) ? valor : null);
+    if (c) {
+      const el = $('prev-rg-' + clave);
+      const msg = c.tipo_campo === 'numero' ? fueraDeRango(c, Number.isFinite(valor) ? valor : null) : '';
+      if (el) { el.textContent = msg; el.style.display = msg ? '' : 'none'; }
+    }
     evaluarEnVivo();
+  }
+
+  /**
+   * Límite de tipeo de una pregunta numérica (mínimo y máximo del creador).
+   * Devuelve el motivo si el valor lo rompe, o '' si está bien o no hay valor.
+   * Frena el error de tipeo (360 en vez de 3,6) antes de que se guarde.
+   */
+  function fueraDeRango(c, v) {
+    if (v === null || v === undefined || v === '' || !Number.isFinite(Number(v))) return '';
+    const u = c.unidad ? ' ' + c.unidad : '';
+    const lo = c.min !== null && c.min !== undefined && c.min !== '' ? Number(c.min) : null;
+    const hi = c.max !== null && c.max !== undefined && c.max !== '' ? Number(c.max) : null;
+    if (hi !== null && Number(v) > hi) return `Máximo ${hi}${u}. ¿Escribiste de más?`;
+    if (lo !== null && Number(v) < lo) return `Mínimo ${lo}${u}. ¿Escribiste de menos?`;
+    return '';
   }
 
   /** Botón ±: antepone o quita el "-" del campo vecino y recalcula (no redibuja, el teclado sigue abierto). */
@@ -1956,6 +1977,13 @@
       aviso('Falta responder: ' + faltan.slice(0, 3).join(', ') + (faltan.length > 3 ? '…' : ''));
       return;
     }
+    const pasados = checklistActual
+      .filter((c) => c.tipo_campo === 'numero' && fueraDeRango(c, leer(c)))
+      .map((c) => `${c.etiqueta}: ${fueraDeRango(c, leer(c)).split('.')[0].toLowerCase()}`);
+    if (pasados.length) {
+      aviso('Revisá el valor: ' + pasados.slice(0, 2).join(' · ') + (pasados.length > 2 ? '…' : ''));
+      return;
+    }
 
     const coincide = gpsCoincide();
     const reg = {
@@ -2041,6 +2069,13 @@
       .map((c) => c.etiqueta);
     if (faltan.length) {
       aviso('Falta responder: ' + faltan.slice(0, 3).join(', ') + (faltan.length > 3 ? '…' : ''));
+      return;
+    }
+    const pasados = checklistActual
+      .filter((c) => c.tipo_campo === 'numero' && fueraDeRango(c, leer(c)))
+      .map((c) => `${c.etiqueta}: ${fueraDeRango(c, leer(c)).split('.')[0].toLowerCase()}`);
+    if (pasados.length) {
+      aviso('Revisá el valor: ' + pasados.slice(0, 2).join(' · ') + (pasados.length > 2 ? '…' : ''));
       return;
     }
 
