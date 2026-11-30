@@ -1217,7 +1217,9 @@ async function apiPut(path,body){
   });
   if(!r.ok){
     const txt=await r.text();
-    throw new Error('Error PUT '+r.status+': '+txt.substring(0,100));
+    let motivo=txt;
+    try{ const j=JSON.parse(txt); motivo=j.error_human||j.error||txt; }catch(_){}
+    throw new Error('Error PUT '+r.status+': '+String(motivo).substring(0,220));
   }
   return r.json();
 }
@@ -1923,6 +1925,7 @@ async function confirmarManual(){
   else                     nuevoEstado = 2;
   const payload={owner_id:selectedOwnerId,priority_id:selectedPrioId,group_id:2,state_id:nuevoEstado};
   const derivadosOk=[];
+  let primerError='';
   for(const tk of manualTickets){
     const tid=tk.id || (tk.dataset?tk.dataset.id:null);
     if(!tid) continue;
@@ -1930,7 +1933,7 @@ async function confirmarManual(){
       await apiPut('/tickets/'+tid,payload);
       ok++;
       derivadosOk.push(tk);
-    } catch(e){err++;console.error('Error ticket '+tid,e);}
+    } catch(e){err++;if(!primerError) primerError='#'+(tk.number||tid)+' · '+e.message;console.error('Error ticket '+tid,e);}
   }
 
   let avisos=0, avisoErr=0, sinEmail=0;
@@ -1943,7 +1946,7 @@ async function confirmarManual(){
       catch(e){ avisoErr++; console.error('Error email ticket '+tk.id, e); }
     }
   }
-  const idsDerivados=manualTickets.map(t=>String(t.id||(t.dataset&&t.dataset.id)));
+  const idsDerivados=derivadosOk.map(t=>String(t.id||(t.dataset&&t.dataset.id)));
   allTickets=allTickets.map(t=>{
     if(idsDerivados.includes(String(t.id))){
       return {...t, owner_id:selectedOwnerId, priority_id:selectedPrioId, state_id:nuevoEstado, owner_name:selectedOwnerName};
@@ -1956,6 +1959,7 @@ async function confirmarManual(){
   const accion=cerrarAlDerivar?'derivado'+(ok!==1?'s':'')+' y cerrado'+(ok!==1?'s':''):'derivado'+(ok!==1?'s':'');
   document.getElementById('done-title').textContent=ok+' ticket'+(ok!==1?'s ':' ')+accion;
   let sub='Asignado'+(ok!==1?'s':'')+' a '+escapeHtml(selectedOwnerName)+(err>0?' · '+err+' con error':'');
+  if(primerError) sub+='<br><span style="font-size:12px;color:var(--red);">'+escapeHtml(primerError)+'</span>';
   if(avisarCreador){
     sub+='<br><span style="font-size:12px;color:var(--text2);">📧 '+avisos+' aviso(s) enviado(s)'
       +(avisoErr>0?' · '+avisoErr+' con error':'')
@@ -2078,7 +2082,7 @@ async function ejecutarAuto(){
   const items=Array.from(document.querySelectorAll('#conf-list .ci'));
   if(!items.length) return;
   showOverlay('Derivando tickets...');
-  let ok=0,err=0; const derivados=[];
+  let ok=0,err=0,primerError=''; const derivados=[];
   for(const item of items){
     const tid=item.dataset.id;
     const ownerId=parseInt(item.querySelector('.ci-owner').value);
@@ -2090,7 +2094,7 @@ async function ejecutarAuto(){
       await apiPut('/tickets/'+tid,{owner_id:ownerId, priority_id:prioId, group_id:2, state_id:estado});
       ok++;
       derivados.push({id:tid, ownerId, prioId, estado, ownerName:infoUsuario(ownerId).nombre});
-    }catch(e){err++;console.error('Error ticket '+tid,e);}
+    }catch(e){err++;if(!primerError) primerError='#'+tid+' · '+e.message;console.error('Error ticket '+tid,e);}
   }
   const map={}; derivados.forEach(d=>map[String(d.id)]=d);
   allTickets=allTickets.map(t=>{
@@ -2101,7 +2105,7 @@ async function ejecutarAuto(){
   renderDashboard();
   hideOverlay();
   document.getElementById('done-title').textContent=ok+' ticket'+(ok!==1?'s derivados':' derivado');
-  document.getElementById('done-sub').textContent='Asignados con ayuda de IA.'+(err>0?' · '+err+' con error':'');
+  document.getElementById('done-sub').textContent='Asignados con ayuda de IA.'+(err>0?' · '+err+' con error':'')+(primerError?' · '+primerError:'');
   _show('s-done');
   history.pushState({screen:'s-done'}, '');
   const ticketsDerivados = derivados.map(d=>allTickets.find(t=>String(t.id)===String(d.id))).filter(Boolean);
