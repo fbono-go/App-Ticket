@@ -65,6 +65,7 @@ h1{font-size:21px;margin:0;letter-spacing:-.01em}
   </div>
   <div class="ctl"><div class="seg" id="modo" role="group" aria-label="Qué ver"><button data-md="tk" aria-pressed="true">Tickets</button><button data-md="prev" aria-pressed="false">Preventivo</button></div>
   <div class="seg" id="periodo" role="group" aria-label="Período">
+    <button data-m="1" aria-pressed="false">30 días</button>
     <button data-m="3" aria-pressed="false">3 meses</button>
     <button data-m="6" aria-pressed="false">6 meses</button>
     <button data-m="12" aria-pressed="true">12 meses</button>
@@ -271,14 +272,14 @@ const reducido = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const raf2 = f => requestAnimationFrame(() => requestAnimationFrame(f));
 
 /* ───── navegación: el camino es una lista de filtros (institución › centro de costo › persona…) ───── */
-let meses = 12, path = [], modo = 'tk'; const guardado = { tk: [], prev: [] };
+let meses = 12, dias = 0, path = [], modo = 'tk'; const guardado = { tk: [], prev: [] };
 const NOMBRE = { i: v => INST[v], cc: v => v, q: v => v, o: v => v, k: v => v,
   g: v => v ? 'Pedidos de mantenimiento' : 'Pedidos de la institución', t: v => v ? 'Tercerizado' : 'Interno',
   e: v => v === 'abiertos' ? 'Abiertos' : v === 'venc' ? 'Vencidos' : ESTADO[v], z: v => v, r: v => rl(v), s: v => SEM[v][0], y: v => v };
 const lab = n => NOMBRE[n.t](n.v);
 const campo = { i: t => t.i, cc: t => t.cc, q: t => t.q, o: t => t.o, k: t => t.k, g: t => t.qm, t: t => t.t };
 function enAlcance(p) {
-  return TK.filter(t => mIdx(t.c) > M_HOY - meses && p.every(n =>
+  return TK.filter(t => (dias ? t.c >= AHORA - dias * D : mIdx(t.c) > M_HOY - meses) && p.every(n =>
     n.t === 'e' ? (n.v === 'abiertos' ? t.s !== 4 : n.v === 'venc' ? esVenc(t) : t.s === n.v) : campo[n.t](t) === n.v));
 }
 const fijo = new Set();
@@ -372,7 +373,7 @@ function resumen(T) {
   const r = el('div', 'resumen'), b = x => el('b', null, x);
   if (!T.length) { r.textContent = 'No hay tickets con esta combinación.'; return r; }
   const ter = T.filter(t => t.t).length, ve = T.filter(esVenc).length, mt = T.filter(t => t.qm).length;
-  r.append('Se muestran ', b(N(T.length) + ' tickets'), ` de los últimos ${meses} meses. El `, b(P(T.length - ter, T.length)), ' lo resolvió personal propio y el ', b(P(ter, T.length)),
+  r.append('Se muestran ', b(N(T.length) + ' tickets'), ` de ${dias ? 'los últimos 30 días' : 'los últimos ' + meses + ' meses'}. El `, b(P(T.length - ter, T.length)), ' lo resolvió personal propio y el ', b(P(ter, T.length)),
     ' proveedores externos. ', b(P(T.length - mt, T.length)), ' de los pedidos los hizo la institución y ', b(P(mt, T.length)), ' el propio personal de mantenimiento. Hoy hay ', b(N(T.filter(t => t.s !== 4).length) + ' abiertos'), ' (', b(N(ve) + ' vencidos'), ').');
   return r;
 }
@@ -390,16 +391,18 @@ function insts(T) {
   });
   return g;
 }
+const dIdx = ms => { const d = new Date(ms); return Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / D); };
 function meses_(T) {
-  const lista = []; for (let m = M_HOY - meses + 1; m <= M_HOY; m++) lista.push(m);
-  const dat = lista.map(m => { const a = T.filter(t => mIdx(t.c) === m); return { m, i: a.filter(t => !t.t).length, e: a.filter(t => t.t).length }; });
+  const lista = []; if (dias) { const h = dIdx(AHORA); for (let k = h - dias + 1; k <= h; k++) lista.push(k); } else for (let m = M_HOY - meses + 1; m <= M_HOY; m++) lista.push(m);
+  const clave = dias ? dIdx : mIdx;
+  const dat = lista.map(m => { const a = T.filter(t => clave(t.c) === m); return { m, i: a.filter(t => !t.t).length, e: a.filter(t => t.t).length }; });
   const max = Math.max(1, ...dat.map(d => d.i + d.e)), w = el('div'), g = el('div', 'meses'), fin = [];
   for (const d of dat) {
     const b = el('div', 'mcol'), stk = el('div', 'stk'), si = el('div', 's i'), st = el('div', 's t');
     if (d.e) stk.append(st); if (d.i) stk.append(si);
     fin.push([si, d.i / max * 170], [st, d.e / max * 170]);
-    b.append(el('div', 'tot', N(d.i + d.e)), stk, el('div', 'ml', MESL[d.m % 12].slice(0, 3) + (d.m % 12 === 0 || d.m === lista[0] ? ' ' + String(Math.floor(d.m / 12)).slice(2) : '')));
-    conTip(b, `${MESL[d.m % 12]} ${Math.floor(d.m / 12)}`, [N(d.i + d.e) + ' tickets', 'Interno: ' + N(d.i), 'Tercerizado: ' + N(d.e)]); g.append(b);
+    b.append(el('div', 'tot', N(d.i + d.e)), stk, el('div', 'ml', dias ? (new Date(d.m * D).getUTCDate() % 5 === 0 || d.m === lista[0] || d.m === lista[lista.length - 1] ? String(new Date(d.m * D).getUTCDate()) : '') : MESL[d.m % 12].slice(0, 3) + (d.m % 12 === 0 || d.m === lista[0] ? ' ' + String(Math.floor(d.m / 12)).slice(2) : '')));
+    conTip(b, dias ? new Date(d.m * D).toLocaleDateString('es-AR', { timeZone: 'UTC', day: 'numeric', month: 'long' }) : `${MESL[d.m % 12]} ${Math.floor(d.m / 12)}`, [N(d.i + d.e) + ' tickets', 'Interno: ' + N(d.i), 'Tercerizado: ' + N(d.e)]); g.append(b);
   }
   const lg = el('div', 'leg'); lg.innerHTML = '<span><i style="background:var(--interno)"></i>Interno</span><span><i style="background:var(--terc)"></i>Tercerizado</span>';
   raf2(() => fin.forEach(([e, h]) => e.style.height = h + 'px')); w.append(g, lg); return w;
@@ -450,7 +453,7 @@ function construirTK() {
   if (!fijo.has('i')) C('c12', 'Instituciones', '¿Cómo le va a cada institución?', 'Una tarjeta por institución: cuántos tickets generó, qué parte se resolvió con proveedores externos (círculo naranja) y cuántos están vencidos. Tocá una para ver solo lo suyo.', insts(T));
   else if (!fijo.has('cc')) C('c6', 'Centros de costo', '¿Qué sector o sede pide más?', 'Los sectores o sedes de esta institución, ordenados por cantidad de tickets. Tocá uno para ver solo lo suyo.',
     barras(count(T, t => t.cc).map(([k, n]) => ({ label: k, n, nodo: { t: 'cc', v: k } })), 10));
-  C('c8', 'Tickets por mes', '¿Cuánto trabajo entra cada mes?', 'Cada columna es un mes y su altura es la cantidad de tickets creados. Azul: los resolvió personal propio. Naranja: se derivaron a una empresa.', meses_(T));
+  C('c8', dias ? 'Tickets por día' : 'Tickets por mes', dias ? '¿Cuánto trabajo entra cada día?' : '¿Cuánto trabajo entra cada mes?', `Cada columna es un ${dias ? 'día' : 'mes'} y`.replace(/^/,'') + ' su altura es la cantidad de tickets creados. Azul: los resolvió personal propio. Naranja: se derivaron a una empresa.', meses_(T));
   if (!fijo.has('t') && !fijo.has('o')) { const a = T.filter(t => !t.t).length; C('c4', 'Interno vs. tercerizado', '¿Quién resuelve los tickets?', 'Parte de los tickets que atendió personal de mantenimiento propio y parte que se derivó a empresas externas. Tocá una porción para verla en detalle.',
     torta([{ label: 'Interno', n: a, color: 'var(--interno)', nodo: { t: 't', v: 0 } }, { label: 'Tercerizado', n: T.length - a, color: 'var(--terc)', nodo: { t: 't', v: 1 } }])); }
   if (!fijo.has('g') && !fijo.has('q')) {
@@ -607,7 +610,7 @@ $('#modo').addEventListener('click', e => {
 $('#back').onclick = e => ir(path.slice(0, -1), e);
 $('#periodo').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
-  meses = +b.dataset.m; document.querySelectorAll('#periodo button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  meses = +b.dataset.m; dias = meses === 1 ? 30 : 0; document.querySelectorAll('#periodo button').forEach(x => x.setAttribute('aria-pressed', x === b));
   const st = $('#stage'); st.replaceChildren(construir());
 });
 /* ───── datos reales: proxy → Zammad ───── */
@@ -631,7 +634,7 @@ function aplicar(tk, eq) {
 function pintar(tk, eq, nota) {
   aplicar(tk, eq);
   const b = $('#badge'); b.textContent = 'EN VIVO'; b.className = 'badge vivo';
-  $('#stamp').textContent = 'datos al ' + new Date(tk.generado).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) + (tk.truncado ? ' · período recortado por límite de Zammad' : '') + (nota ? ' · ' + nota : '');
+  $('#stamp').textContent = 'datos al ' + new Date(tk.generado).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) + (tk.truncado ? ' · período recortado por límite de Zammad' : '') + (tk.diag ? ` · ${N(tk.total)} tickets, del ${fecha(tk.diag.masViejo)} al ${fecha(tk.diag.masNuevo)}` : '') + (nota ? ' · ' + nota : '');
   $('#refrescar').hidden = false;
   ir(path, null);
 }
