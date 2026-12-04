@@ -466,8 +466,16 @@ function construirTK() {
       torta([1, 2, 3, 4].map(s => ({ label: ESTADO[s], n: (g.find(x => x[0] === s) || [0, 0])[1], color: col[s], nodo: { t: 'e', v: s } })))); }
   if (!fijo.has('q')) C('c6', 'Solicitantes', '¿Quiénes piden más?', 'Las personas que más tickets crearon. Verde: personal de mantenimiento. Violeta: personal de la institución. Tocá una persona para ver todos sus tickets.',
     barras(count(T, t => t.q).map(([k, n]) => ({ label: k, n, color: PERS[k].rol === 'Institución' ? 'var(--inst)' : 'var(--mant)', tip: [PERS[k].rol === 'Institución' ? 'Personal de la institución' : PERS[k].rol + ' de mantenimiento'], nodo: { t: 'q', v: k } }))));
-  if (!fijo.has('o')) C('c6', 'Quién lo atiende', '¿Qué oficiales y proveedores trabajan más?', 'Oficiales (azul) y empresas externas (naranja) con más tickets asignados. Pasá el mouse para ver su rapidez. Tocá uno para ver su trabajo.',
-    barras(count(T, t => t.o).map(([k, n]) => { const a = T.filter(t => t.o === k), c = a.filter(t => t.s === 4); return { label: k, n, color: a[0].t ? 'var(--terc)' : 'var(--interno)', tip: ['Resuelve en (mediana): ' + fh(med(c.map(t => t.x - t.c))), 'Primera respuesta: ' + fh(med(a.filter(t => t.r).map(t => t.r - t.c)))], nodo: { t: 'o', v: k } }; })));
+  if (!fijo.has('o')) {
+    const SIN = 'Sin asignar', tv = (path.find(n => n.t === 't') || {}).v;
+    const atiende = (terc) => { const A = T.filter(t => !!t.t === terc && t.o !== SIN); return barras(count(A, t => t.o).map(([k, n]) => { const a = A.filter(t => t.o === k), c = a.filter(t => t.s === 4); return { label: k, n, color: terc ? 'var(--terc)' : 'var(--interno)', tip: ['Resuelve en (mediana): ' + fh(med(c.map(t => t.x - t.c))), 'Primera respuesta: ' + fh(med(a.filter(t => t.r).map(t => t.r - t.c))), ...(terc ? ['Más trabaja en: ' + count(a, t => t.k)[0][0]] : [])], nodo: { t: 'o', v: k } }; })); };
+    if (!fijo.has('t') || tv === 0) C('c6', 'Personal propio', '¿Qué oficiales trabajan más?', 'Oficiales de mantenimiento con más tickets asignados. Pasá el mouse para ver su rapidez. Tocá uno para ver su trabajo.', atiende(false));
+    if (!fijo.has('t') || tv === 1) {
+      C('c6', 'Empresas tercerizadas', '¿Qué proveedores trabajan más?', 'Empresas externas con más tickets derivados. Pasá el mouse para ver su rapidez y en qué rubro trabajan más. Tocá una para ver todo lo suyo.', atiende(true));
+      if (!fijo.has('k')) { const A = T.filter(t => t.t); C('c6', 'Qué se terceriza', '¿En qué rubros se recurre a empresas?', 'Categorías de los tickets derivados a proveedores, de mayor a menor. Tocá una para ver solo esos tickets.',
+        barras(count(A, t => t.k).map(([k, n]) => ({ label: k, n, color: 'var(--terc)', tip: ['Empresa que más trabaja: ' + count(A.filter(t => t.k === k), t => t.o)[0][0]], nodo: { t: 'k', v: k } })))); }
+    }
+  }
   C('c6', 'Tiempos de respuesta', '¿Qué tan rápido se atiende?', '«Primera respuesta» es el tiempo hasta que alguien toma el ticket. «Resolución» es hasta que se cierra. Se usa la mediana: la mitad de los tickets tarda menos que ese tiempo, así un caso muy largo no distorsiona el número.', tiempos(T));
   if (!fijo.has('k')) C('c6', 'Por categoría', '¿Qué tipo de problema es más frecuente?', 'Tipo de trabajo según la categoría con la que se creó el ticket. Tocá una para ver solo esos tickets.',
     barras(count(T, t => t.k).map(([k, n]) => ({ label: k, n, nodo: { t: 'k', v: k } })), 11));
