@@ -1,0 +1,457 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Panel Gerencial · GO Mantenimiento</title>
+<style>
+:root{
+  color-scheme:light;
+  --bg:#f4f5f7;--surface:#ffffff;--line:#e4e6ea;--tx:#191919;--tx2:#666666;--tx3:#8a8f98;
+  --interno:#257de0;--terc:#f47230;--mant:#00a07f;--inst:#6a4ce2;--one:#257de0;--dim:#cfe0f6;
+  --e1:#f2a600;--e2:#4b5563;--e3:#ee7fac;--e4:#9aa3ae;
+  --crit:#c62828;--critbg:#fdecec;--okbg:#e8f1fc;
+}
+@media (prefers-color-scheme:dark){:root{
+  color-scheme:dark;
+  --bg:#111214;--surface:#1b1c1f;--line:#2b2d31;--tx:#efefef;--tx2:#9c9c9c;--tx3:#7d828b;
+  --interno:#338ced;--terc:#e76624;--mant:#00a888;--inst:#9887ef;--one:#338ced;--dim:#27415f;
+  --e1:#d28e05;--e2:#cbd5e1;--e3:#e24d8b;--e4:#7d828b;
+  --crit:#ff8a8a;--critbg:#3a2022;--okbg:#1f2a38;
+}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+button{font:inherit;color:inherit;cursor:pointer}
+</style>
+</head>
+<body>
+
+<style>
+.wrap{max-width:1280px;margin:0 auto;padding:16px 16px 48px}
+.top{display:flex;flex-wrap:wrap;gap:10px 24px;align-items:flex-end;justify-content:space-between;margin-bottom:10px}
+h1{font-size:21px;margin:0;letter-spacing:-.01em}
+.sub{color:var(--tx2);font-size:13px;margin-top:2px}
+.badge{display:inline-block;background:var(--critbg);color:var(--crit);border-radius:999px;padding:2px 10px;font-size:12px;font-weight:600;margin-left:8px;vertical-align:middle}
+.seg{display:inline-flex;border:1px solid var(--line);border-radius:10px;overflow:hidden;background:var(--surface)}
+.seg button{border:0;background:none;padding:7px 14px;font-size:13px;color:var(--tx2)}
+.seg button+button{border-left:1px solid var(--line)}
+.seg button[aria-pressed=true]{background:var(--one);color:#fff;font-weight:600}
+.nav{position:sticky;top:0;z-index:5;background:var(--bg);padding:8px 0;margin-bottom:8px;display:flex;flex-wrap:wrap;gap:8px;align-items:center;border-bottom:1px solid var(--line)}
+.back{border:1px solid var(--line);background:var(--surface);border-radius:10px;padding:6px 12px;font-size:13px}
+.back:disabled{opacity:.4;cursor:default}
+.crumbs{display:flex;flex-wrap:wrap;gap:4px;align-items:center;font-size:14px}
+.crumbs button{border:0;background:none;padding:4px 8px;border-radius:8px;color:var(--one);font-weight:600}
+.crumbs button:hover{background:var(--okbg)}
+.crumbs .cur{font-weight:700;padding:4px 8px}
+.crumbs .sep{color:var(--tx3)}
+.hint{color:var(--tx3);font-size:13px;margin:0 0 12px}
+</style>
+<div class="wrap">
+<div class="top">
+  <div>
+    <h1>Panel Gerencial · Mantenimiento<span class="badge">DATOS DE EJEMPLO · sin conexión a Zammad</span></h1>
+    <div class="sub">Grupo Oroño · <span id="stamp"></span></div>
+  </div>
+  <div class="seg" id="periodo" role="group" aria-label="Período">
+    <button data-m="3" aria-pressed="false">3 meses</button>
+    <button data-m="6" aria-pressed="false">6 meses</button>
+    <button data-m="12" aria-pressed="true">12 meses</button>
+  </div>
+</div>
+<div class="nav"><button class="back" id="back">← Volver</button><div class="crumbs" id="crumbs"></div></div>
+<p class="hint" id="hint"></p>
+
+<style>
+#stage{position:relative;overflow:hidden;min-height:300px}
+.view{display:block}
+.old{position:absolute;left:0;top:0;width:100%;pointer-events:none}
+@keyframes rise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+.view>*{animation:rise .5s cubic-bezier(.2,.7,.2,1) both;animation-delay:calc(var(--d,0) * 45ms)}
+.resumen{background:var(--surface);border:1px solid var(--line);border-left:4px solid var(--one);border-radius:12px;padding:14px 18px;margin-bottom:14px}
+.perfil{display:flex;gap:14px;align-items:center;background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 18px;margin-bottom:14px}
+.av{width:52px;height:52px;border-radius:50%;background:var(--one);color:#fff;display:grid;place-items:center;font-weight:700;font-size:18px;flex:none}
+.perfil h2{margin:0;font-size:19px}
+.perfil .rol{display:inline-block;font-size:12px;font-weight:600;border-radius:999px;padding:1px 10px;background:var(--okbg);margin-top:3px}
+.perfil .s{color:var(--tx2);font-size:13px;margin-top:3px}
+.kpis{display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:12px;margin-bottom:14px}
+.kpi{background:var(--surface);border:1px solid var(--line);border-radius:12px;padding:13px 16px;text-align:left;display:block;width:100%}
+.kpi .n{font-size:28px;font-weight:700;letter-spacing:-.02em;line-height:1.1;font-variant-numeric:tabular-nums}
+.kpi .l{font-size:13px;font-weight:600;margin-top:4px}
+.kpi .d{font-size:12px;color:var(--tx2);margin-top:2px}
+button.kpi:hover{border-color:var(--one)}
+.kpi.warn .n{color:var(--crit)}
+</style>
+<div id="stage"></div>
+
+<style>
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:14px;grid-auto-flow:dense}
+.card{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:16px 18px 18px;min-width:0}
+.c12{grid-column:span 12}.c8{grid-column:span 8}.c6{grid-column:span 6}.c4{grid-column:span 4}
+@media (max-width:1000px){.c8,.c6,.c4{grid-column:span 12}}
+.ch{display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:10px}
+.ch h2{font-size:15px;margin:0;font-weight:650}
+.ch .q{font-size:12px;color:var(--tx3);margin-top:1px}
+.qb{flex:none;border:1px solid var(--line);background:none;border-radius:8px;font-size:12px;padding:3px 9px;color:var(--tx2)}
+.qb[aria-pressed=true]{background:var(--okbg);border-color:var(--one);color:var(--tx)}
+.help{display:none;background:var(--bg);border-radius:10px;padding:10px 12px;font-size:13px;color:var(--tx2);margin-bottom:12px}
+.help.on{display:block}
+.empty{color:var(--tx3);font-size:13px;padding:24px 0;text-align:center}
+.go{color:var(--one);font-size:12px;font-weight:600}
+</style>
+
+<style>
+.insts{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:12px}
+.ic{display:grid;grid-template-columns:1fr auto;gap:2px 10px;text-align:left;border:1px solid var(--line);border-radius:12px;background:var(--surface);padding:12px 14px;transition:transform .15s,border-color .15s}
+.ic:hover,.ic:focus-visible{border-color:var(--one);transform:translateY(-2px)}
+.ic h3{margin:0;font-size:14px}
+.ic .n{font-size:26px;font-weight:700;font-variant-numeric:tabular-nums;line-height:1.15}
+.ic .m{font-size:12px;color:var(--tx2)}
+.ic svg{grid-row:1/4;grid-column:2;width:62px;height:62px}
+.hb{display:grid;gap:4px}
+.row{display:grid;grid-template-columns:minmax(110px,44%) 1fr auto;gap:10px;align-items:center;width:100%;border:0;background:none;padding:5px 6px;border-radius:8px;text-align:left}
+button.row:hover,button.row:focus-visible{background:var(--bg)}
+.row .lb{font-size:13px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.row .tr{height:12px}
+.row .bar{height:100%;border-radius:0 6px 6px 0;background:var(--one);min-width:2px;transition:width .7s cubic-bezier(.2,.7,.2,1)}
+.row .v{font-size:13px;font-weight:600;font-variant-numeric:tabular-nums;min-width:38px;text-align:right}
+.note{font-size:12px;color:var(--tx3);margin-top:8px}
+.meses{display:grid;grid-auto-flow:column;grid-auto-columns:1fr;gap:6px;align-items:end;height:230px}
+.mcol{display:flex;flex-direction:column;justify-content:flex-end;height:100%;border-radius:6px;min-width:0}
+.mcol:hover{background:var(--bg)}
+.mcol .tot{font-size:12px;font-weight:600;text-align:center;font-variant-numeric:tabular-nums;margin-bottom:3px}
+.mcol .stk{display:flex;flex-direction:column;justify-content:flex-end;gap:2px}
+.mcol .s{border-radius:4px 4px 0 0;height:0;transition:height .8s cubic-bezier(.2,.7,.2,1)}
+.mcol .s.i{background:var(--interno)}.mcol .s.t{background:var(--terc)}
+.mcol .s.i:not(:only-child){border-radius:0}
+.mcol .ml{font-size:12px;color:var(--tx2);text-align:center;margin-top:6px;height:30px}
+.leg{display:flex;gap:16px;font-size:12px;color:var(--tx2);margin-top:10px}
+.leg i,.dl i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.pie{display:flex;flex-direction:column;align-items:center;gap:12px}
+.pie svg{width:180px;height:180px;overflow:visible}
+.pie circle{fill:none;stroke-width:50;transition:stroke-dasharray .9s cubic-bezier(.2,.7,.2,1),opacity .2s}
+.pie circle.k{cursor:pointer}
+.pie circle.k:hover{opacity:.85}
+.pie text{font-size:7px;font-weight:700;fill:#fff;text-anchor:middle;dominant-baseline:central;pointer-events:none}
+.pie .lg{display:grid;gap:4px;width:100%}
+.dl{display:grid;grid-template-columns:auto 1fr;gap:0 4px;text-align:left;border:0;background:none;padding:6px 8px;border-radius:8px;font-size:13px;width:100%}
+button.dl:hover{background:var(--bg)}
+.dl b{display:block;font-variant-numeric:tabular-nums}
+.dl .x{grid-column:2;font-size:12px;color:var(--tx2)}
+.tiempos{display:grid;gap:16px}
+.pair{display:grid;grid-template-columns:1fr 1fr;gap:12px}
+.pbox{border:1px solid var(--line);border-radius:12px;padding:10px 12px}
+.pbox h3{font-size:12px;margin:0 0 6px;font-weight:650}
+.pbox h3 i{display:inline-block;width:10px;height:10px;border-radius:3px;margin-right:6px}
+.pbox .m{display:flex;justify-content:space-between;font-size:13px;padding:2px 0}
+.fr{display:grid;grid-template-columns:repeat(4,1fr);gap:8px;align-items:end;height:120px}
+.fr div{display:flex;flex-direction:column;justify-content:flex-end;height:100%;text-align:center;font-size:12px;color:var(--tx2)}
+.fr .b{background:var(--one);border-radius:4px 4px 0 0;margin-top:3px;min-height:2px;transition:height .8s cubic-bezier(.2,.7,.2,1)}
+.fr b{color:var(--tx);font-size:13px}
+.tbl{width:100%;border-collapse:collapse;font-size:13px}
+.tbl th,.tbl td{text-align:left;padding:6px 8px;border-bottom:1px solid var(--line);white-space:nowrap}
+.tbl th{color:var(--tx2);font-weight:600;font-size:12px}
+.tbl tr.clk{cursor:pointer}.tbl tr.clk:hover{background:var(--bg)}
+.tw{overflow-x:auto}
+.pill{display:inline-block;border-radius:999px;padding:0 9px;font-size:12px;font-weight:600;background:var(--bg)}
+.pill.v{background:var(--critbg);color:var(--crit)}
+#tip{position:fixed;z-index:9;pointer-events:none;background:var(--tx);color:var(--bg);border-radius:8px;padding:7px 10px;font-size:12px;line-height:1.4;max-width:260px;opacity:0;transition:opacity .1s}
+#tip b{display:block;font-size:13px}
+</style>
+<div id="tip" role="tooltip"></div>
+</div>
+
+<script>
+'use strict';
+/* ═══════════ DATOS DE EJEMPLO ═══════════
+   Este bloque se reemplaza por la llamada al proxy (GET /api/gerencia/tickets).
+   c=creado, r=primera respuesta, x=cerrado (ms) · s=estado 1 nuevo 2 abierto 3 pendiente 4 cerrado
+   i=institución, cc=centro de costo, q=solicitante, qm=1 si el solicitante es de mantenimiento (rol oficial/supervisor)
+   t=0 interno/1 tercerizado, o=quien lo atiende, k=categoría */
+const AHORA = Date.now(), H = 3600e3, D = 24 * H;
+function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
+const R = rng(20261204);
+const pick = (arr, w) => { let x = R() * w.reduce((a,b)=>a+b,0); for (let i=0;i<arr.length;i++){ x -= w[i]; if (x<=0) return arr[i]; } return arr[arr.length-1]; };
+const logn = (med, s) => med * Math.exp(s * (R()+R()+R()+R()-2) * 1.7);
+const INST = ['Sanatorio Parque','Instituto Cardiovascular','Sanatorio de Niños','Diagnóstico Médico Oroño','Medicina Esencial','Grupo Oroño','GO Gastro'];
+const INST_W = [34,20,14,12,10,6,4];
+const CC = [['LPO','Sector A/B','Sector C','Sector D','Consultorios Ext. Oroño','Kinesio Centro','Dirección'],['Internación','Consultorios Oroño','Consultorios Urquiza'],['Ambulatorio/Internación','CEN','Maternidad','Fertya','Vacunas'],['Alto Rosario','ELAS','RMI Zeballos','Call Center','DMO 1515','Pediatría SL'],['San Nicolás','San Lorenzo','Casa Central ME','Pérez','Funes','Sur','GO Farma'],['Casa Central'],['CEDIR']];
+const PERS = {};
+const MANT = [['Elio Molina','Oficial'],['Carlos Carranza','Oficial'],['Fausto Casco','Oficial'],['Franco Bono','Supervisor'],['Juan Pablo Pioli','Supervisor'],['Mariana Serrano Oar','Supervisor'],['Gerardo Sacramone','Supervisor']];
+MANT.forEach(([n, r]) => PERS[n] = { rol: r });
+const FN = ['Laura','Martín','Silvia','Pablo','Andrea','Diego','Carolina','Hernán','Natalia','Julián','Romina','Gustavo','Mariela','Ezequiel','Lucía','Sergio','Paula','Raúl'];
+const LN = ['Benítez','Gómez','Roldán','Ferreyra','Sosa','Molina Vera','Ruiz','Paz','Vera','Acosta','Luna','Ibarra','Cabral','Rey','Fontana','Navarro','Medina','Ortega','Quiroga','Peralta'];
+const SOLIC = INST.map((_, i) => { const out = [], n = 9 + Math.floor(R() * 6); while (out.length < n) { const nm = FN[R()*FN.length|0] + ' ' + LN[R()*LN.length|0]; if (!PERS[nm]) { PERS[nm] = { rol: 'Institución', inst: i }; out.push(nm); } } return out; });
+const CATS = [['Climatización',22,.55],['Electricidad',17,.3],['Edilicio',15,.4],['Instalaciones sanitarias',13,.35],['Equipamiento no médico',9,.25],['Ascensores',6,.95],['Gases medicinales',5,.6],['Jardinería y áreas verdes',4,.7],['Limpieza y orden',4,.1],['Corrientes débiles',3,.5],['Fletes y traslados',2,.6]];
+const PROV = {'Climatización':['Texon','Mola climatización','Pampa'],'Electricidad':['Gride Electrónica','Jhava','Diaz SRL'],'Edilicio':['Diaz SRL','Cerrajería Bono','Plus Cortinas'],'Instalaciones sanitarias':['Taquias','Diaz SRL'],'Equipamiento no médico':['Koll Muebles','Office Amoblamiento'],'Ascensores':['Gamma Ascensores'],'Gases medicinales':['Taquias','Fumival'],'Jardinería y áreas verdes':['Fumipla','Sergio Gulin'],'Limpieza y orden':['Fumival'],'Corrientes débiles':['Jhava','ENTER Portones'],'Fletes y traslados':['Alan Ojeda']};
+const OFIC = ['Elio Molina','Carlos Carranza','Fausto Casco','Agustín Gentiletti','Damián Benítez'];
+const TK = [];
+for (let n = 0; n < 2900; n++) {
+  const c = AHORA - Math.pow(R(), .85) * 365 * D - R() * D;
+  const i = pick(INST.map((_,k)=>k), INST_W);
+  const cat = pick(CATS.map(x=>x[0]), CATS.map(x => x[1] * (x[0]==='Climatización' && [11,0,1].includes(new Date(c).getMonth()) ? 1.8 : 1)));
+  const t = R() < CATS.find(x=>x[0]===cat)[2] ? 1 : 0;
+  const o = t ? pick(PROV[cat], PROV[cat].map((_,k)=>k?2:5)) : pick(OFIC, [30,25,22,13,10]);
+  const q = R() < .13 ? pick(MANT.map(m=>m[0]), [3,3,3,2,2,2,2]) : pick(SOLIC[i], SOLIC[i].map((_,k)=>k<3?4:1));
+  const dur = t ? logn(96*H, .9) : logn(30*H, 1), rt = t ? logn(9*H, .9) : logn(2.5*H, .9);
+  let s, r = null, x = null;
+  if (c + dur < AHORA && R() > .012) { s = 4; x = c + dur; r = c + Math.min(rt, dur); }
+  else if (c + rt < AHORA) { s = R() < .25 ? 3 : 2; r = c + rt; }
+  else s = 1;
+  TK.push({ id: 4100 + n, c, r, x, s, i, cc: pick(CC[i], CC[i].map((_,k)=>k?1:2)), q, qm: PERS[q].rol === 'Institución' ? 0 : 1, t, o, k: cat });
+}
+/* ═══════════ FIN DATOS DE EJEMPLO ═══════════ */
+
+/* ───── utilidades ───── */
+const MESL = ['enero','febrero','marzo','abril','mayo','junio','julio','agosto','septiembre','octubre','noviembre','diciembre'];
+const $ = (s, e = document) => e.querySelector(s);
+const el = (tag, cls, txt) => { const e = document.createElement(tag); if (cls) e.className = cls; if (txt != null) e.textContent = txt; return e; };
+const N = n => Math.round(n).toLocaleString('es-AR');
+const P = (a, b) => b ? Math.round(a / b * 100) + ' %' : '—';
+const mIdx = ms => { const d = new Date(ms); return d.getFullYear() * 12 + d.getMonth(); };
+const M_HOY = mIdx(AHORA);
+const med = a => { if (!a.length) return null; const s = a.slice().sort((x,y)=>x-y), m = s.length >> 1; return s.length % 2 ? s[m] : (s[m-1]+s[m]) / 2; };
+const fh = ms => { if (ms == null) return '—'; const h = ms / H; if (h < 1) return Math.max(1, Math.round(h * 60)) + ' min'; if (h < 24) return h.toLocaleString('es-AR',{maximumFractionDigits:1}) + ' h'; const d = h / 24; return d.toLocaleString('es-AR',{maximumFractionDigits:1}) + (Math.round(d * 10) === 10 ? ' día' : ' días'); };
+const fecha = ms => new Date(ms).toLocaleDateString('es-AR', { day: '2-digit', month: '2-digit', year: '2-digit' });
+const ESTADO = {1:'Nuevo',2:'Abierto',3:'Pendiente',4:'Cerrado'};
+const esVenc = t => t.s !== 4 && AHORA - t.c > 7 * D;
+const count = (arr, f) => { const m = new Map(); for (const t of arr) { const k = f(t); m.set(k, (m.get(k) || 0) + 1); } return [...m.entries()].sort((a, b) => b[1] - a[1]); };
+const reducido = matchMedia('(prefers-reduced-motion:reduce)').matches;
+const raf2 = f => requestAnimationFrame(() => requestAnimationFrame(f));
+
+/* ───── navegación: el camino es una lista de filtros (institución › centro de costo › persona…) ───── */
+let meses = 12, path = [], pos = null;
+const NOMBRE = { i: v => INST[v], cc: v => v, q: v => v, o: v => v, k: v => v,
+  g: v => v ? 'Pedidos de mantenimiento' : 'Pedidos de la institución', t: v => v ? 'Tercerizado' : 'Interno',
+  e: v => v === 'abiertos' ? 'Abiertos' : v === 'venc' ? 'Vencidos' : ESTADO[v] };
+const lab = n => NOMBRE[n.t](n.v);
+const campo = { i: t => t.i, cc: t => t.cc, q: t => t.q, o: t => t.o, k: t => t.k, g: t => t.qm, t: t => t.t };
+function enAlcance(p) {
+  return TK.filter(t => mIdx(t.c) > M_HOY - meses && p.every(n =>
+    n.t === 'e' ? (n.v === 'abiertos' ? t.s !== 4 : n.v === 'venc' ? esVenc(t) : t.s === n.v) : campo[n.t](t) === n.v));
+}
+const fijo = new Set();
+function abrir(n, ev) { ir([...path.filter(x => x.t !== n.t), n], ev); }
+
+/* ───── tooltip ───── */
+const tip = $('#tip');
+function conTip(node, titulo, lineas) {
+  const mostrar = e => {
+    tip.replaceChildren(el('b', null, titulo), ...lineas.map(l => el('div', null, l))); tip.style.opacity = 1;
+    const r = node.getBoundingClientRect(), x = e.clientX ?? r.left + r.width / 2, y = e.clientY ?? r.top;
+    tip.style.left = Math.min(x + 14, innerWidth - 270) + 'px'; tip.style.top = Math.max(8, y - 54) + 'px';
+  };
+  node.addEventListener('pointermove', mostrar); node.addEventListener('focus', mostrar);
+  node.addEventListener('pointerleave', () => tip.style.opacity = 0); node.addEventListener('blur', () => tip.style.opacity = 0);
+}
+
+/* ───── tarjeta con ayuda ───── */
+function card(span, titulo, preg, ayuda, cuerpo) {
+  const c = el('section', 'card ' + span), h = el('div', 'ch'), tt = el('div');
+  tt.append(el('h2', null, titulo), el('div', 'q', preg));
+  const b = el('button', 'qb', '? Qué muestra'), hp = el('div', 'help', ayuda); b.setAttribute('aria-pressed', 'false');
+  b.onclick = () => b.setAttribute('aria-pressed', hp.classList.toggle('on'));
+  h.append(tt, b); c.append(h, hp, cuerpo); return c;
+}
+
+/* ───── gráfico de torta ───── */
+function torta(items) {
+  const tot = items.reduce((a, i) => a + i.n, 0), w = el('div', 'pie');
+  if (!tot) return el('div', 'empty', 'Sin tickets para mostrar.');
+  const NS = 'http://www.w3.org/2000/svg', svg = document.createElementNS(NS, 'svg'), r = 25, C = 2 * Math.PI * r;
+  svg.setAttribute('viewBox', '-50 -50 100 100');
+  const vivos = items.filter(i => i.n > 0); let acum = 0; const fin = [];
+  for (const it of items) {
+    const len = it.n / tot * C, ang = (acum + len / 2) / C * 2 * Math.PI - Math.PI / 2;
+    if (it.n > 0) {
+      const c = document.createElementNS(NS, 'circle');
+      c.setAttribute('r', r); c.style.stroke = it.color; c.setAttribute('transform', 'rotate(-90)');
+      c.style.strokeDasharray = `0 ${C}`; c.style.strokeDashoffset = -acum;
+      if (it.nodo) { c.classList.add('k'); c.addEventListener('click', e => abrir(it.nodo, e)); }
+      conTip(c, it.label, [N(it.n) + ' tickets · ' + P(it.n, tot)].concat(it.nodo ? ['Tocá para ver el detalle'] : []));
+      svg.append(c);
+      fin.push([c, vivos.length > 1 ? Math.max(0, len - 1.5) : len]);
+      if (it.n / tot >= .07) { const t = document.createElementNS(NS, 'text'); t.setAttribute('x', Math.cos(ang) * 33); t.setAttribute('y', Math.sin(ang) * 33); t.textContent = Math.round(it.n / tot * 100) + '%'; svg.append(t); }
+    }
+    acum += len;
+  }
+  raf2(() => fin.forEach(([c, l]) => c.style.strokeDasharray = `${l} ${C}`));
+  const lg = el('div', 'lg');
+  for (const it of items) {
+    const b = el(it.nodo ? 'button' : 'div', 'dl'), i = el('i'); i.style.background = it.color;
+    const l = el('span'); l.append(i); const d = el('div'); d.append(el('b', null, it.label), el('span', null, `${N(it.n)} · ${P(it.n, tot)}`));
+    b.append(l, d); if (it.extra) b.append(el('span', 'x', it.extra));
+    if (it.nodo) b.onclick = e => abrir(it.nodo, e);
+    lg.append(b);
+  }
+  w.append(svg, lg); return w;
+}
+
+/* ───── barras horizontales ───── */
+function barras(items, top = 8) {
+  if (!items.length) return el('div', 'empty', 'Sin tickets para mostrar.');
+  const max = Math.max(...items.map(i => i.n)), box = el('div', 'hb'), fin = [];
+  for (const it of items.slice(0, top)) {
+    const b = el(it.nodo ? 'button' : 'div', 'row'), tr = el('div', 'tr'), bar = el('div', 'bar');
+    bar.style.width = '0'; if (it.color) bar.style.background = it.color; tr.append(bar);
+    b.append(el('span', 'lb', it.label), tr, el('span', 'v', N(it.n)));
+    if (it.nodo) b.onclick = e => abrir(it.nodo, e);
+    conTip(b, it.label, [N(it.n) + ' tickets'].concat(it.tip || [], it.nodo ? ['Tocá para ver el detalle'] : []));
+    fin.push([bar, it.n / max * 100]); box.append(b);
+  }
+  if (items.length > top) box.append(el('div', 'note', `Se muestran los ${top} primeros de ${items.length}.`));
+  raf2(() => fin.forEach(([b, w]) => b.style.width = w + '%'));
+  return box;
+}
+
+/* ───── secciones ───── */
+function kpis(T) {
+  const ab = T.filter(t => t.s !== 4).length, ve = T.filter(esVenc).length, ce = T.filter(t => t.s === 4);
+  const def = [[N(T.length), 'Tickets creados', 'en el período'],
+    [N(ab), 'Abiertos hoy', P(ab, T.length) + ' del total', { t: 'e', v: 'abiertos' }],
+    [N(ve), 'Vencidos', 'abiertos hace más de 7 días', { t: 'e', v: 'venc' }, 'warn'],
+    [P(ce.length, T.length), 'Resueltos', N(ce.length) + ' cerrados'],
+    [fh(med(T.filter(t => t.r).map(t => t.r - t.c))), 'Primera respuesta', 'tiempo mediano hasta que lo toman'],
+    [fh(med(ce.map(t => t.x - t.c))), 'Resolución', 'tiempo mediano hasta cerrarlo']];
+  const g = el('div', 'kpis');
+  def.forEach(([n, l, d, nodo, cls]) => { const b = el(nodo && !fijo.has('e') ? 'button' : 'div', 'kpi' + (cls ? ' ' + cls : '')); b.append(el('div', 'n', n), el('div', 'l', l), el('div', 'd', d)); if (nodo && !fijo.has('e')) b.onclick = e => abrir(nodo, e); g.append(b); });
+  return g;
+}
+function resumen(T) {
+  const r = el('div', 'resumen'), b = x => el('b', null, x);
+  if (!T.length) { r.textContent = 'No hay tickets con esta combinación.'; return r; }
+  const ter = T.filter(t => t.t).length, ve = T.filter(esVenc).length, mt = T.filter(t => t.qm).length;
+  r.append('Se muestran ', b(N(T.length) + ' tickets'), ` de los últimos ${meses} meses. El `, b(P(T.length - ter, T.length)), ' lo resolvió personal propio y el ', b(P(ter, T.length)),
+    ' proveedores externos. ', b(P(T.length - mt, T.length)), ' de los pedidos los hizo la institución y ', b(P(mt, T.length)), ' el propio personal de mantenimiento. Hoy hay ', b(N(T.filter(t => t.s !== 4).length) + ' abiertos'), ' (', b(N(ve) + ' vencidos'), ').');
+  return r;
+}
+function insts(T) {
+  const g = el('div', 'insts'), tot = T.length;
+  count(T, t => t.i).forEach(([i, n]) => {
+    const a = T.filter(t => t.i === i), ter = a.filter(t => t.t).length, ve = a.filter(esVenc).length;
+    const b = el('button', 'ic'), NS = 'http://www.w3.org/2000/svg', s = document.createElementNS(NS, 'svg'); s.setAttribute('viewBox', '-50 -50 100 100');
+    const C = 2 * Math.PI * 25, l = n ? ter / n * C : 0;
+    [['var(--interno)', 0, C], ['var(--terc)', 0, l]].forEach(([col, off, len]) => { const c = document.createElementNS(NS, 'circle'); c.setAttribute('r', 25); c.setAttribute('transform', 'rotate(-90)'); c.style.cssText = `fill:none;stroke-width:50;stroke:${col};stroke-dasharray:${len} ${C}`; s.append(c); });
+    b.append(el('h3', null, INST[i]), s, el('div', 'n', N(n)), el('div', 'm', `${P(ter, n)} tercerizado · ${N(ve)} vencidos`), el('div', 'go', 'Ver institución ›'));
+    b.onclick = e => abrir({ t: 'i', v: i }, e);
+    conTip(b, INST[i], [`${P(n, tot)} de los tickets del grupo`, `Interno ${P(n - ter, n)} · Tercerizado ${P(ter, n)}`]);
+    g.append(b);
+  });
+  return g;
+}
+function meses_(T) {
+  const lista = []; for (let m = M_HOY - meses + 1; m <= M_HOY; m++) lista.push(m);
+  const dat = lista.map(m => { const a = T.filter(t => mIdx(t.c) === m); return { m, i: a.filter(t => !t.t).length, e: a.filter(t => t.t).length }; });
+  const max = Math.max(1, ...dat.map(d => d.i + d.e)), w = el('div'), g = el('div', 'meses'), fin = [];
+  for (const d of dat) {
+    const b = el('div', 'mcol'), stk = el('div', 'stk'), si = el('div', 's i'), st = el('div', 's t');
+    if (d.e) stk.append(st); if (d.i) stk.append(si);
+    fin.push([si, d.i / max * 170], [st, d.e / max * 170]);
+    b.append(el('div', 'tot', N(d.i + d.e)), stk, el('div', 'ml', MESL[d.m % 12].slice(0, 3) + (d.m % 12 === 0 || d.m === lista[0] ? ' ' + String(Math.floor(d.m / 12)).slice(2) : '')));
+    conTip(b, `${MESL[d.m % 12]} ${Math.floor(d.m / 12)}`, [N(d.i + d.e) + ' tickets', 'Interno: ' + N(d.i), 'Tercerizado: ' + N(d.e)]); g.append(b);
+  }
+  const lg = el('div', 'leg'); lg.innerHTML = '<span><i style="background:var(--interno)"></i>Interno</span><span><i style="background:var(--terc)"></i>Tercerizado</span>';
+  raf2(() => fin.forEach(([e, h]) => e.style.height = h + 'px')); w.append(g, lg); return w;
+}
+function tiempos(T) {
+  const cer = T.filter(t => t.s === 4), fr = [0, 0, 0, 0], nm = ['< 1 día', '1 a 3 días', '3 a 7 días', '> 7 días'];
+  cer.forEach(t => { const d = (t.x - t.c) / D; fr[d < 1 ? 0 : d < 3 ? 1 : d < 7 ? 2 : 3]++; });
+  const mx = Math.max(1, ...fr), w = el('div', 'tiempos'), pr = el('div', 'pair'), fin = [];
+  [['Interno', 'var(--interno)', 0], ['Tercerizado', 'var(--terc)', 1]].forEach(([n, col, tp]) => {
+    const a = T.filter(t => t.t === tp), b = el('div', 'pbox'), h = el('h3'), i = el('i'); i.style.background = col; h.append(i, n);
+    const row = (l, v) => { const m = el('div', 'm'); m.append(el('span', null, l), el('b', null, v)); return m; };
+    b.append(h, row('Primera respuesta', fh(med(a.filter(t => t.r).map(t => t.r - t.c)))), row('Resolución', fh(med(a.filter(t => t.s === 4).map(t => t.x - t.c))))); pr.append(b);
+  });
+  const g = el('div', 'fr'), cap = el('div', 'q', 'Tickets cerrados según cuánto tardaron en resolverse'); cap.style.cssText = 'margin:0 0 8px;font-size:12px;color:var(--tx3)';
+  fr.forEach((n, k) => { const c = el('div'), bar = el('div', 'b'); bar.style.height = '0'; fin.push([bar, n / mx * 80]); c.append(el('b', null, P(n, cer.length)), bar, el('span', null, nm[k])); conTip(c, nm[k], [N(n) + ' tickets cerrados']); g.append(c); });
+  raf2(() => fin.forEach(([b, h]) => b.style.height = h + 'px'));
+  const wr = el('div'); wr.append(cap, g); w.append(pr, wr); return w;
+}
+function lista(T) {
+  const tw = el('div', 'tw'), t = el('table', 'tbl'), h = el('tr');
+  ['N°', 'Fecha', 'Institución', 'Centro de costo', 'Categoría', 'Pidió', 'Lo atiende', 'Estado', 'Resolución'].forEach(x => h.append(el('th', null, x)));
+  t.append(h);
+  T.slice().sort((a, b) => b.c - a.c).slice(0, 12).forEach(k => {
+    const r = el('tr'); [k.id, fecha(k.c), INST[k.i], k.cc, k.k, k.q, k.o].forEach(x => r.append(el('td', null, x)));
+    const e = el('td'); e.append(el('span', 'pill' + (esVenc(k) ? ' v' : ''), esVenc(k) ? 'Vencido' : ESTADO[k.s])); r.append(e, el('td', null, k.x ? fh(k.x - k.c) : '—')); t.append(r);
+  });
+  tw.append(t); if (T.length > 12) tw.append(el('div', 'note', `Se muestran los 12 más recientes de ${N(T.length)}.`)); return tw;
+}
+function perfil(n, T) {
+  const w = el('div', 'perfil'), av = el('div', 'av', lab(n).split(' ').slice(0, 2).map(x => x[0]).join('').toUpperCase());
+  let rol, det;
+  if (n.t === 'q') { const p = PERS[n.v]; rol = p.rol === 'Oficial' ? 'Oficial de mantenimiento' : p.rol === 'Supervisor' ? 'Supervisor de mantenimiento' : 'Personal de ' + INST[p.inst]; det = 'Pide tickets en'; }
+  else { rol = T[0] && T[0].t ? 'Proveedor externo' : 'Oficial de mantenimiento'; det = 'Atiende tickets en'; }
+  const ni = new Set(T.map(t => t.i)).size, nc = new Set(T.map(t => t.cc)).size;
+  const d = el('div'); d.append(el('h2', null, lab(n)), el('span', 'rol', rol), el('div', 's', `${det} ${ni} ${ni === 1 ? 'institución' : 'instituciones'} y ${nc} ${nc === 1 ? 'centro de costo' : 'centros de costo'}.`));
+  w.append(av, d); return w;
+}
+
+/* ───── armado de la vista según dónde está el gerente ───── */
+function construir() {
+  fijo.clear(); path.forEach(n => fijo.add(n.t));
+  const T = enAlcance(path), v = el('div', 'view'), last = path[path.length - 1];
+  let d = 0; const add = x => { x.style.setProperty('--d', d++); v.append(x); };
+  if (last && (last.t === 'q' || last.t === 'o')) add(perfil(last, T));
+  add(resumen(T)); add(kpis(T));
+  const grid = el('div', 'grid'); grid.style.setProperty('--d', d++); v.append(grid);
+  const C = (...a) => grid.append(card(...a));
+  if (!fijo.has('i')) C('c12', 'Instituciones', '¿Cómo le va a cada institución?', 'Una tarjeta por institución: cuántos tickets generó, qué parte se resolvió con proveedores externos (círculo naranja) y cuántos están vencidos. Tocá una para ver solo lo suyo.', insts(T));
+  else if (!fijo.has('cc')) C('c6', 'Centros de costo', '¿Qué sector o sede pide más?', 'Los sectores o sedes de esta institución, ordenados por cantidad de tickets. Tocá uno para ver solo lo suyo.',
+    barras(count(T, t => t.cc).map(([k, n]) => ({ label: k, n, nodo: { t: 'cc', v: k } })), 10));
+  C('c8', 'Tickets por mes', '¿Cuánto trabajo entra cada mes?', 'Cada columna es un mes y su altura es la cantidad de tickets creados. Azul: los resolvió personal propio. Naranja: se derivaron a una empresa.', meses_(T));
+  if (!fijo.has('t') && !fijo.has('o')) { const a = T.filter(t => !t.t).length; C('c4', 'Interno vs. tercerizado', '¿Quién resuelve los tickets?', 'Parte de los tickets que atendió personal de mantenimiento propio y parte que se derivó a empresas externas. Tocá una porción para verla en detalle.',
+    torta([{ label: 'Interno', n: a, color: 'var(--interno)', nodo: { t: 't', v: 0 } }, { label: 'Tercerizado', n: T.length - a, color: 'var(--terc)', nodo: { t: 't', v: 1 } }])); }
+  if (!fijo.has('g') && !fijo.has('q')) {
+    const a = T.filter(t => t.qm === 0), b = T.filter(t => t.qm === 1), pa = new Set(a.map(t => t.q)).size, pb = new Set(b.map(t => t.q)).size;
+    C('c4', '¿Quién pide los tickets?', '¿Cuánto se involucra la institución?', 'Separa los pedidos hechos por el personal de la institución de los que carga el propio personal de mantenimiento (oficiales y supervisores). Cuantos más pedidos nazcan en la institución, más comprometida está con cuidar y reportar. Tocá una porción para ver las personas.',
+      torta([{ label: 'Institución', n: a.length, color: 'var(--inst)', extra: `${N(pa)} personas distintas`, nodo: { t: 'g', v: 0 } }, { label: 'Mantenimiento', n: b.length, color: 'var(--mant)', extra: `${N(pb)} personas distintas`, nodo: { t: 'g', v: 1 } }]));
+  }
+  if (!fijo.has('e')) { const g = count(T, t => t.s); const col = { 1: 'var(--e1)', 2: 'var(--e2)', 3: 'var(--e3)', 4: 'var(--e4)' };
+    C('c4', 'Estado hoy', '¿Cómo está la cola ahora?', 'Situación actual de los tickets. «Cerrado» es trabajo terminado; el resto sigue en curso. Tocá una porción para ver esos tickets.',
+      torta([1, 2, 3, 4].map(s => ({ label: ESTADO[s], n: (g.find(x => x[0] === s) || [0, 0])[1], color: col[s], nodo: { t: 'e', v: s } })))); }
+  if (!fijo.has('q')) C('c6', 'Solicitantes', '¿Quiénes piden más?', 'Las personas que más tickets crearon. Verde: personal de mantenimiento. Violeta: personal de la institución. Tocá una persona para ver todos sus tickets.',
+    barras(count(T, t => t.q).map(([k, n]) => ({ label: k, n, color: PERS[k].rol === 'Institución' ? 'var(--inst)' : 'var(--mant)', tip: [PERS[k].rol === 'Institución' ? 'Personal de la institución' : PERS[k].rol + ' de mantenimiento'], nodo: { t: 'q', v: k } }))));
+  if (!fijo.has('o')) C('c6', 'Quién lo atiende', '¿Qué oficiales y proveedores trabajan más?', 'Oficiales (azul) y empresas externas (naranja) con más tickets asignados. Pasá el mouse para ver su rapidez. Tocá uno para ver su trabajo.',
+    barras(count(T, t => t.o).map(([k, n]) => { const a = T.filter(t => t.o === k), c = a.filter(t => t.s === 4); return { label: k, n, color: a[0].t ? 'var(--terc)' : 'var(--interno)', tip: ['Resuelve en (mediana): ' + fh(med(c.map(t => t.x - t.c))), 'Primera respuesta: ' + fh(med(a.filter(t => t.r).map(t => t.r - t.c)))], nodo: { t: 'o', v: k } }; })));
+  C('c6', 'Tiempos de respuesta', '¿Qué tan rápido se atiende?', '«Primera respuesta» es el tiempo hasta que alguien toma el ticket. «Resolución» es hasta que se cierra. Se usa la mediana: la mitad de los tickets tarda menos que ese tiempo, así un caso muy largo no distorsiona el número.', tiempos(T));
+  if (!fijo.has('k')) C('c6', 'Por categoría', '¿Qué tipo de problema es más frecuente?', 'Tipo de trabajo según la categoría con la que se creó el ticket. Tocá una para ver solo esos tickets.',
+    barras(count(T, t => t.k).map(([k, n]) => ({ label: k, n, nodo: { t: 'k', v: k } })), 11));
+  if (last && (last.t === 'q' || last.t === 'o')) C('c12', 'Últimos tickets', '¿Qué pidió o atendió exactamente?', 'Los tickets más recientes de esta persona con su estado y cuánto tardaron en resolverse.', lista(T));
+  return v;
+}
+
+/* ───── ir a otra vista con animación: círculo que se abre desde donde se hizo clic ───── */
+function ir(nuevo, ev) {
+  path = nuevo; const st = $('#stage'), viejo = st.firstElementChild, v = construir();
+  barraNav();
+  if (!viejo || !ev || reducido || !v.animate) { st.replaceChildren(v); return; }
+  const r = st.getBoundingClientRect(), x = ev.clientX - r.left, y = Math.max(0, ev.clientY - r.top);
+  viejo.classList.add('old'); st.append(v);
+  const rad = Math.hypot(Math.max(x, r.width - x), Math.max(y, v.offsetHeight - y)) + 20;
+  const a = v.animate([{ clipPath: `circle(0px at ${x}px ${y}px)` }, { clipPath: `circle(${rad}px at ${x}px ${y}px)` }], { duration: 650, easing: 'cubic-bezier(.2,.7,.2,1)' });
+  a.onfinish = a.oncancel = () => { viejo.remove(); v.style.clipPath = ''; };
+  window.scrollTo({ top: Math.max(0, st.getBoundingClientRect().top + scrollY - 70), behavior: 'smooth' });
+}
+function barraNav() {
+  const c = $('#crumbs'); c.replaceChildren();
+  const items = [{ n: 'Grupo Oroño', p: [] }, ...path.map((n, k) => ({ n: lab(n), p: path.slice(0, k + 1) }))];
+  items.forEach((it, k) => {
+    if (k) c.append(el('span', 'sep', '›'));
+    if (k === items.length - 1) c.append(el('span', 'cur', it.n));
+    else { const b = el('button', null, it.n); b.onclick = e => ir(it.p, e); c.append(b); }
+  });
+  $('#back').disabled = !path.length;
+  $('#hint').textContent = path.length ? '' : 'Tocá una institución, un gráfico o una persona para entrar en el detalle. Arriba podés volver atrás en cualquier momento.';
+}
+$('#back').onclick = e => ir(path.slice(0, -1), e);
+$('#periodo').addEventListener('click', e => {
+  const b = e.target.closest('button'); if (!b) return;
+  meses = +b.dataset.m; document.querySelectorAll('#periodo button').forEach(x => x.setAttribute('aria-pressed', x === b));
+  const st = $('#stage'); st.replaceChildren(construir());
+});
+$('#stamp').textContent = 'datos al ' + new Date(AHORA).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+ir([], null);
+</script>
+</body>
+</html>
