@@ -47,11 +47,21 @@ h1{font-size:21px;margin:0;letter-spacing:-.01em}
 .crumbs .sep{color:var(--tx3)}
 .hint{color:var(--tx3);font-size:13px;margin:0 0 12px}
 </style>
+<style>
+.cubre{position:fixed;inset:0;background:var(--bg);z-index:20;display:flex;align-items:center;justify-content:center;padding:20px}
+.cubre[hidden]{display:none}
+.caja{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:24px;max-width:360px;width:100%}
+.caja h2{margin:0 0 6px;font-size:18px}.caja p{margin:0 0 14px;color:var(--tx3);font-size:14px}
+.caja input{width:100%;box-sizing:border-box;padding:10px;border:1px solid var(--line);border-radius:10px;font-size:15px;background:var(--bg);color:inherit;margin-bottom:10px}
+.caja button{width:100%;padding:10px;border:0;border-radius:10px;background:var(--one);color:#fff;font-weight:600;font-size:15px}
+.caja .err{color:var(--crit);font-size:13px;min-height:18px;margin:0 0 8px}
+.badge.vivo{background:var(--okbg);color:var(--ok)}
+</style>
 <div class="wrap">
 <div class="top">
   <div>
-    <h1>Panel Gerencial · Mantenimiento<span class="badge">DATOS DE EJEMPLO · sin conexión a Zammad</span></h1>
-    <div class="sub">Grupo Oroño · <span id="stamp"></span></div>
+    <h1>Panel Gerencial · Mantenimiento<span class="badge" id="badge"></span></h1>
+    <div class="sub">Grupo Oroño · <span id="stamp"></span> <button class="back" id="refrescar" hidden>↻ Actualizar</button></div>
   </div>
   <div class="ctl"><div class="seg" id="modo" role="group" aria-label="Qué ver"><button data-md="tk" aria-pressed="true">Tickets</button><button data-md="prev" aria-pressed="false">Preventivo</button></div>
   <div class="seg" id="periodo" role="group" aria-label="Período">
@@ -174,6 +184,8 @@ button.dl:hover{background:var(--bg)}
 <div id="tip" role="tooltip"></div>
 </div>
 
+<div class="cubre" id="login" hidden><form class="caja" id="fl"><h2>Panel Gerencial</h2><p>Ingresá la clave de acceso.</p><input id="clave" type="password" autocomplete="current-password" aria-label="Clave" required><p class="err" id="err" role="alert"></p><button>Entrar</button></form></div>
+<div class="cubre" id="carga" hidden><div class="caja"><h2>Trayendo los datos…</h2><p id="cargaTxt">Puede tardar hasta un minuto la primera vez.</p></div></div>
 <script>
 'use strict';
 /* ═══════════ DATOS DE EJEMPLO ═══════════
@@ -182,6 +194,9 @@ button.dl:hover{background:var(--bg)}
    i=institución, cc=centro de costo, q=solicitante, qm=1 si el solicitante es de mantenimiento (rol oficial/supervisor)
    t=0 interno/1 tercerizado, o=quien lo atiende, k=categoría */
 const AHORA = Date.now(), H = 3600e3, D = 24 * H;
+let INST = {}, PERS = {}, TK = [], EQ = [];
+/* Datos inventados para mostrar el diseño: se ven con ?demo en la dirección */
+function cargarDemo() {
 function rng(a){return()=>{a|=0;a=a+0x6D2B79F5|0;let t=Math.imul(a^a>>>15,1|a);t=t+Math.imul(t^t>>>7,61|t)^t;return((t^t>>>14)>>>0)/4294967296}}
 const R = rng(20261204);
 const pick = (arr, w) => { let x = R() * w.reduce((a,b)=>a+b,0); for (let i=0;i<arr.length;i++){ x -= w[i]; if (x<=0) return arr[i]; } return arr[arr.length-1]; };
@@ -233,6 +248,8 @@ for (let n = 0; n < 430; n++) {
     s = prox < AHORA ? 'r' : dias <= 7 ? 'a' : 'v';
   }
   EQ.push({ id: `${SIGLA[i]}-${tp[1]}-${String(SECU[key]).padStart(4, '0')}`, tp: tp[0], i, z: pick(CC[i], CC[i].map((_,k)=>k?1:2)), u: ub.endsWith(' ') ? ub + (1 + R() * 40 | 0) : ub, r, per, ult, prox, dias, s });
+}
+return { INST, PERS, TK, EQ };
 }
 /* ═══════════ FIN DATOS DE EJEMPLO ═══════════ */
 
@@ -593,8 +610,54 @@ $('#periodo').addEventListener('click', e => {
   meses = +b.dataset.m; document.querySelectorAll('#periodo button').forEach(x => x.setAttribute('aria-pressed', x === b));
   const st = $('#stage'); st.replaceChildren(construir());
 });
-$('#stamp').textContent = 'datos al ' + new Date(AHORA).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
-ir([], null);
+/* ───── datos reales: proxy → Zammad ───── */
+const API = 'https://gored-proxy-ov5y.onrender.com';
+const hdr = () => ({ Authorization: 'Clave ' + localStorage.getItem('go_gerencia_clave') });
+const nombreInst = (id, dado) => INST[id] || (INST[id] = dado || 'Institución ' + id);
+async function pedir(ruta) {
+  const r = await fetch(API + ruta, { headers: hdr() });
+  const j = await r.json().catch(() => ({}));
+  if (r.status === 401 || r.status === 429) { const e = new Error(j.error || 'Clave incorrecta'); e.clave = true; throw e; }
+  if (!r.ok || j.ok === false) throw new Error(j.error || 'Error ' + r.status);
+  return j;
+}
+function aplicar(tk, eq) {
+  INST = {}; PERS = {};
+  (tk.instituciones || []).forEach(i => { INST[i.id] = i.nombre; });
+  TK = tk.tickets.map(t => { t.id = t.n; t.i = String(t.i); return t; });
+  TK.forEach(t => { nombreInst(t.i); if (!PERS[t.q]) PERS[t.q] = { rol: tk.personas[t.q] || 'Institución', inst: t.i }; });
+  EQ = eq ? eq.equipos.map(e => { e.i = String(e.i); e.r = e.r || 'Oficial'; e.ult = e.ult ? Date.parse(e.ult) : null; e.prox = e.prox ? Date.parse(e.prox) : null; nombreInst(e.i, e.n); return e; }) : [];
+}
+function pintar(tk, eq, nota) {
+  aplicar(tk, eq);
+  const b = $('#badge'); b.textContent = 'EN VIVO'; b.className = 'badge vivo';
+  $('#stamp').textContent = 'datos al ' + new Date(tk.generado).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) + (tk.truncado ? ' · período recortado por límite de Zammad' : '') + (nota ? ' · ' + nota : '');
+  $('#refrescar').hidden = false;
+  ir(path, null);
+}
+async function cargarReal(fresco) {
+  $('#login').hidden = true; $('#carga').hidden = false;
+  try {
+    const [tk, eq] = await Promise.all([pedir('/api/gerencia/tickets?meses=12' + (fresco ? '&fresco=1' : '')),
+      pedir('/api/preventivo/gerencia').catch(() => null)]);
+    pintar(tk, eq, eq ? '' : 'preventivo no disponible');
+    $('#carga').hidden = true;
+  } catch (e) {
+    $('#carga').hidden = true;
+    if (e.clave) { localStorage.removeItem('go_gerencia_clave'); $('#err').textContent = e.message; $('#login').hidden = false; $('#clave').focus(); }
+    else { $('#cargaTxt').textContent = 'No se pudo cargar: ' + e.message; $('#carga').hidden = false; }
+  }
+}
+$('#fl').onsubmit = e => { e.preventDefault(); localStorage.setItem('go_gerencia_clave', $('#clave').value.trim()); $('#clave').value = ''; $('#err').textContent = ''; cargarReal(); };
+$('#refrescar').onclick = () => cargarReal(true);
+
+if (new URLSearchParams(location.search).has('demo')) {
+  ({ INST, PERS, TK, EQ } = cargarDemo());
+  const b = $('#badge'); b.textContent = 'DATOS DE EJEMPLO · sin conexión a Zammad';
+  $('#stamp').textContent = 'datos al ' + new Date(AHORA).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' });
+  ir([], null);
+} else if (localStorage.getItem('go_gerencia_clave')) cargarReal();
+else { $('#login').hidden = false; $('#clave').focus(); }
 </script>
 </body>
 </html>
