@@ -642,7 +642,7 @@ function aplicar(tk, eq) {
 function pintar(tk, eq, nota) {
   aplicar(tk, eq);
   const b = $('#badge'); b.textContent = 'EN VIVO'; b.className = 'badge vivo';
-  $('#stamp').textContent = 'datos al ' + new Date(tk.generado).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) + (tk.truncado ? ' · período recortado por límite de Zammad' : '') + (tk.diag ? ` · ${N(tk.total)} tickets, del ${fecha(tk.diag.masViejo)} al ${fecha(tk.diag.masNuevo)}` : '') + (nota ? ' · ' + nota : '');
+  $('#stamp').textContent = 'datos al ' + new Date(tk.generado).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) + (tk.truncado ? ' · período recortado por límite de Zammad' : '') + (tk.diag ? ` · ${N(tk.total)} tickets, del ${fecha(tk.diag.masViejo)} al ${fecha(tk.diag.masNuevo)}` : '') + (tk.diag && tk.diag.sinClasificar && tk.diag.sinClasificar.length ? ' · tomados como empresa externa por no estar en la lista de oficiales: ' + tk.diag.sinClasificar.slice(0, 5).map(x => x.nombre).join(', ') : '') + (nota ? ' · ' + nota : '');
   $('#refrescar').hidden = false;
   ir(path, null);
 }
