@@ -637,7 +637,7 @@ function aplicar(tk, eq) {
   (tk.instituciones || []).forEach(i => { INST[i.id] = i.nombre; });
   TK = tk.tickets.map(t => { t.id = t.n; t.i = String(t.i); return t; });
   TK.forEach(t => { nombreInst(t.i); if (!PERS[t.q]) PERS[t.q] = { rol: tk.personas[t.q] || 'Institución', inst: t.i }; });
-  EQ = eq ? eq.equipos.map(e => { e.i = String(e.i); e.r = e.r || 'Oficial'; e.ult = e.ult ? Date.parse(e.ult) : null; e.prox = e.prox ? Date.parse(e.prox) : null; nombreInst(e.i, e.n); return e; }) : [];
+  if (eq) aplicarEqSolo(eq); else EQ.forEach(e => nombreInst(e.i, e.n));
 }
 function revision(d) {
   let r = $('#revision'); if (!r) { r = el('details'); r.id = 'revision'; r.style.cssText = 'margin:18px 0;font-size:13px;color:var(--tx3)'; $('#stage').after(r); }
@@ -648,8 +648,21 @@ function revision(d) {
   lista('Pidieron tickets y figuran como institución:', d.solicitantesComoInstitucion, x => `${x.nombre} (${x.tickets})`);
   lista('Atienden y se tomaron como empresa externa:', d.sinClasificar, x => `${x.nombre} (${x.tickets})`);
 }
+const AREAS = { '1': 'Mantenimiento', '7': 'Hotelería' };
+let area = '1', TK_TODO = [];
+function filtrarArea() {
+  const hay = new Set(TK_TODO.map(t => t.a).filter(Boolean));
+  let seg = $('#area');
+  if (hay.size > 1 && !seg) {
+    seg = el('div', 'seg'); seg.id = 'area'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Área');
+    [...hay].sort().concat('todo').forEach(v => { const b = el('button', null, v === 'todo' ? 'Todas las áreas' : AREAS[v] || 'Área ' + v); b.dataset.a = v; b.setAttribute('aria-pressed', v === area); seg.append(b); });
+    seg.onclick = e => { const b = e.target.closest('button'); if (!b) return; area = b.dataset.a; seg.querySelectorAll('button').forEach(x => x.setAttribute('aria-pressed', x === b)); filtrarArea(); ir(path, null); };
+    $('.ctl').append(seg);
+  }
+  TK = hay.size > 1 && area !== 'todo' ? TK_TODO.filter(t => !t.a || t.a === area) : TK_TODO;
+}
 function pintar(tk, eq, nota) {
-  aplicar(tk, eq);
+  aplicar(tk, eq); TK_TODO = TK; filtrarArea();
   const b = $('#badge'); b.textContent = 'EN VIVO'; b.className = 'badge vivo';
   $('#stamp').textContent = 'datos al ' + new Date(tk.generado).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) + (tk.truncado ? ' · período recortado por límite de Zammad' : '') + (tk.diag ? ` · ${N(tk.total)} tickets, del ${fecha(tk.diag.masViejo)} al ${fecha(tk.diag.masNuevo)}` : '') + (tk.diag && tk.diag.sinClasificar && tk.diag.sinClasificar.length ? ' · tomados como empresa externa por no estar en la lista de oficiales: ' + tk.diag.sinClasificar.slice(0, 5).map(x => x.nombre).join(', ') : '') + (nota ? ' · ' + nota : '');
   $('#refrescar').hidden = false;
@@ -661,6 +674,10 @@ if (NUEVO) document.getElementById('periodo').insertAdjacentHTML('beforeend', '<
 /* Modo nuevo: historial completo armado en el servidor, sin el tope de la búsqueda de Zammad.
    Mientras el servidor lo arma se muestra lo que ya hay y se vuelve a pedir cada 4 segundos. */
 let vuelta = 0, eqNuevo = null;
+function aplicarEqSolo(eq) {
+  EQ = eq.equipos.map(e => { e.i = String(e.i); e.r = e.r || 'Oficial'; e.ult = e.ult ? Date.parse(e.ult) : null; e.prox = e.prox ? Date.parse(e.prox) : null; nombreInst(e.i, e.n); return e; });
+  if (modo === 'prev' && TK_TODO.length) ir(path, null);
+}
 function avisoNuevo(txt) {
   let a = $('#parcial'); if (!a) { a = el('p', 'hint'); a.id = 'parcial'; a.style.cssText = 'background:var(--okbg);border-radius:10px;padding:8px 12px;margin:0 0 12px'; $('#hint').after(a); }
   a.hidden = !txt; a.textContent = txt || '';
@@ -680,11 +697,12 @@ async function cargarNuevo(fresco) {
     if (!tk) {
       const rapido = await pedir('/api/gerencia/tickets?meses=1' + (fresco ? '&fresco=1' : ''));
       if (mi !== vuelta) return;
-      soloRapido = true; eqNuevo = await eqP;
+      soloRapido = true;
+      eqP.then(eq => { if (eq && mi === vuelta) { eqNuevo = eq; aplicarEqSolo(eq); } });
       pintar(rapido, eqNuevo, 'cargando el historial de 3 a 12 meses…'); $('#carga').hidden = true; avisoPeriodo();
       tk = await histP;
       while (!tk.completo) { await new Promise(ok => setTimeout(ok, 4000)); if (mi !== vuelta) return; tk = await pedir('/api/gerencia/historial'); }
-    } else eqNuevo = await eqP;
+    } else eqP.then(eq => { if (eq && mi === vuelta) { eqNuevo = eq; aplicarEqSolo(eq); } });
     if (mi !== vuelta) return;
     soloRapido = false; pintar(tk, eqNuevo, ''); $('#carga').hidden = true; avisoPeriodo();
   } catch (e) {
