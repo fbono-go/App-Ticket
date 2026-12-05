@@ -656,7 +656,38 @@ function pintar(tk, eq, nota) {
   revision(tk.diag);
   ir(path, null);
 }
+const NUEVO = new URLSearchParams(location.search).has('nuevo');
+if (NUEVO) document.getElementById('periodo').insertAdjacentHTML('beforeend', '<button data-m="12" aria-pressed="false">12 meses</button>');
+/* Modo nuevo: historial completo armado en el servidor, sin el tope de la búsqueda de Zammad.
+   Mientras el servidor lo arma se muestra lo que ya hay y se vuelve a pedir cada 4 segundos. */
+let vuelta = 0, eqNuevo = null;
+async function cargarNuevo(fresco) {
+  const mi = ++vuelta;
+  $('#login').hidden = true; $('#carga').hidden = !!TK.length;
+  try {
+    const eqP = pedir('/api/preventivo/gerencia').catch(() => null);
+    let tk = await pedir('/api/gerencia/historial' + (fresco ? '?fresco=1' : ''));
+    while (!tk.completo && !tk.total) {
+      $('#cargaTxt').textContent = 'El servidor está armando el historial completo (la primera vez tarda 1 o 2 minutos)…';
+      await new Promise(ok => setTimeout(ok, 4000)); if (mi !== vuelta) return;
+      tk = await pedir('/api/gerencia/historial');
+    }
+    eqNuevo = await eqP;
+    pintar(tk, eqNuevo, tk.completo ? '' : `cargando historial: ya hay datos desde el ${fecha(tk.cargadoDesde)}…`);
+    $('#carga').hidden = true;
+    while (!tk.completo) {
+      await new Promise(ok => setTimeout(ok, 4000)); if (mi !== vuelta) return;
+      tk = await pedir('/api/gerencia/historial');
+      pintar(tk, eqNuevo, tk.completo ? '' : `cargando historial: ya hay datos desde el ${fecha(tk.cargadoDesde)}…`);
+    }
+  } catch (e) {
+    $('#carga').hidden = true;
+    if (e.clave) { localStorage.removeItem('go_gerencia_clave'); $('#err').textContent = e.message; $('#login').hidden = false; }
+    else { $('#cargaTxt').textContent = 'No se pudo cargar: ' + e.message; $('#carga').hidden = false; }
+  }
+}
 async function cargarReal(fresco) {
+  if (NUEVO) return cargarNuevo(fresco);
   $('#login').hidden = true; $('#carga').hidden = false;
   try {
     const [tk, eq] = await Promise.all([pedir('/api/gerencia/tickets?meses=6' + (fresco ? '&fresco=1' : '')),
