@@ -358,11 +358,12 @@ function barras(items, top = 8) {
 
 /* ───── secciones ───── */
 function kpis(T) {
-  const ab = T.filter(t => t.s !== 4).length, ve = T.filter(esVenc).length, ce = T.filter(t => t.s === 4);
+  const ab = T.filter(t => t.s !== 4).length, ce = T.filter(t => t.s === 4);
+  const vv = T.filter(esVenc), vt = vv.filter(t => t.t).length;
   const def = [[N(T.length), 'Tickets creados', 'en el período'],
-    [N(ab), 'Abiertos hoy', P(ab, T.length) + ' del total', { t: 'e', v: 'abiertos' }],
-    [N(ve), 'Vencidos', 'abiertos hace más de 7 días', { t: 'e', v: 'venc' }, 'warn'],
-    [P(ce.length, T.length), 'Resueltos', N(ce.length) + ' cerrados'],
+    [N(ce.length), 'Resueltos', P(ce.length, T.length) + ' de los creados', { t: 'e', v: 4 }],
+    [N(ab), 'Abiertos', P(ab, T.length) + ' de los creados', { t: 'e', v: 'abiertos' }],
+    [N(vv.length), 'Vencidos', vv.length ? `${P(vv.length - vt, vv.length)} interno · ${P(vt, vv.length)} externo` : 'abiertos hace más de 7 días', { t: 'e', v: 'venc' }, 'warn'],
     [fh(med(T.filter(t => t.r).map(t => t.r - t.c))), 'Primera respuesta', 'tiempo mediano hasta que lo toman'],
     [fh(med(ce.map(t => t.x - t.c))), 'Resolución', 'tiempo mediano hasta cerrarlo']];
   const g = el('div', 'kpis');
