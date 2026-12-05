@@ -23,6 +23,7 @@
 *{box-sizing:border-box}
 body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button{font:inherit;color:inherit;cursor:pointer}
+#periodo button:disabled{opacity:.35;cursor:progress}
 </style>
 </head>
 <body>
@@ -669,7 +670,7 @@ function pintar(tk, eq, nota) {
   revision(tk.diag);
   ir(path, null);
 }
-const NUEVO = new URLSearchParams(location.search).has('nuevo');
+const NUEVO = !new URLSearchParams(location.search).has('viejo');
 if (NUEVO) document.getElementById('periodo').insertAdjacentHTML('beforeend', '<button data-m="12" aria-pressed="false">12 meses</button>');
 /* Modo nuevo: historial completo armado en el servidor, sin el tope de la búsqueda de Zammad.
    Mientras el servidor lo arma se muestra lo que ya hay y se vuelve a pedir cada 4 segundos. */
@@ -683,7 +684,12 @@ function avisoNuevo(txt) {
   a.hidden = !txt; a.textContent = txt || '';
 }
 let soloRapido = false;
-const avisoPeriodo = () => avisoNuevo(soloRapido && !dias && modo === 'tk' ? 'El historial de 3 a 12 meses todavía se está cargando: en unos segundos se actualiza solo. Mientras tanto estos números pueden estar incompletos.' : '');
+const avisoPeriodo = () => {
+  document.querySelectorAll('#periodo button').forEach(b => {
+    const espera = soloRapido && b.dataset.m !== '1';
+    b.disabled = espera; b.title = espera ? 'Cargando el historial…' : '';
+  });
+};
 /* Entrada rápida: los últimos 30 días se piden con una consulta chica y se muestran enseguida.
    En paralelo el servidor arma (o ya tiene) el historial completo; cuando está, reemplaza a lo rápido. */
 async function cargarNuevo(fresco) {
@@ -692,14 +698,19 @@ async function cargarNuevo(fresco) {
   try {
     const eqP = pedir('/api/preventivo/gerencia').catch(() => null);
     const histP = pedir('/api/gerencia/historial' + (fresco ? '?fresco=1' : ''));
-    const gana = await Promise.race([histP.then(h => h.completo ? h : null), new Promise(ok => setTimeout(() => ok(null), 2500))]);
-    let tk = gana;
+    const rapP = pedir('/api/gerencia/tickets?meses=1' + (fresco ? '&fresco=1' : ''));
+    rapP.catch(() => {}); histP.catch(() => {});
+    // lo que llegue primero: el historial ya armado o los 30 días
+    const nunca = new Promise(() => {});
+    const primero = await Promise.race([histP.then(h => h.completo ? { h } : nunca), rapP.then(r => ({ r }))]);
+    let tk = primero.h;
     if (!tk) {
-      const rapido = await pedir('/api/gerencia/tickets?meses=1' + (fresco ? '&fresco=1' : ''));
+      const rapido = primero.r;
       if (mi !== vuelta) return;
+      dias = 30; meses = 1; document.querySelectorAll('#periodo button').forEach(x => x.setAttribute('aria-pressed', x.dataset.m === '1'));
       soloRapido = true;
       eqP.then(eq => { if (eq && mi === vuelta) { eqNuevo = eq; aplicarEqSolo(eq); } });
-      pintar(rapido, eqNuevo, 'cargando el historial de 3 a 12 meses…'); $('#carga').hidden = true; avisoPeriodo();
+      pintar(rapido, eqNuevo, 'cargando 3, 6 y 12 meses…'); $('#carga').hidden = true; avisoPeriodo();
       tk = await histP;
       while (!tk.completo) { await new Promise(ok => setTimeout(ok, 4000)); if (mi !== vuelta) return; tk = await pedir('/api/gerencia/historial'); }
     } else eqP.then(eq => { if (eq && mi === vuelta) { eqNuevo = eq; aplicarEqSolo(eq); } });
