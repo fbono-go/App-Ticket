@@ -648,6 +648,7 @@ function revision(d) {
   r.replaceChildren(); if (!d) return;
   const lista = (t, a, f) => { if (!a || !a.length) return; const p = el('p'); p.append(el('b', null, t + ' '), document.createTextNode(a.map(f).join(' · '))); r.append(p); };
   r.append(el('summary', null, 'Revisar quién se clasificó como personal de mantenimiento'));
+  lista('Tickets por ventana mensual (sintaxis ' + d.sintaxis + '):', d.ventanas, x => `${x.mes}: ${x.tickets}${x.truncado ? ' (recortado)' : ''}`);
   lista('Roles de Zammad (usuarios):', d.rolesZammad, x => `${x.nombre} ${x.usuarios}`);
   lista('Pidieron tickets y figuran como institución:', d.solicitantesComoInstitucion, x => `${x.nombre} (${x.tickets})`);
   lista('Atienden y se tomaron como empresa externa:', d.sinClasificar, x => `${x.nombre} (${x.tickets})`);
