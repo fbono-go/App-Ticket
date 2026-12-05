@@ -68,7 +68,6 @@ h1{font-size:21px;margin:0;letter-spacing:-.01em}
     <button data-m="1" aria-pressed="true">30 días</button>
     <button data-m="3" aria-pressed="false">3 meses</button>
     <button data-m="6" aria-pressed="false">6 meses</button>
-    <button data-m="12" aria-pressed="false">12 meses</button>
   </div></div>
 </div>
 <div class="nav"><button class="back" id="back">← Volver</button><div class="crumbs" id="crumbs"></div></div>
@@ -614,13 +613,13 @@ $('#modo').addEventListener('click', e => {
   guardado[modo] = path; modo = b.dataset.md;
   document.querySelectorAll('#modo button').forEach(x => x.setAttribute('aria-pressed', x === b));
   $('#periodo').style.visibility = modo === 'tk' ? 'visible' : 'hidden';
-  ir(guardado[modo], e); avisoParcial();
+  ir(guardado[modo], e);
 });
 $('#back').onclick = e => ir(path.slice(0, -1), e);
 $('#periodo').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   meses = +b.dataset.m; dias = meses === 1 ? 30 : 0; document.querySelectorAll('#periodo button').forEach(x => x.setAttribute('aria-pressed', x === b));
-  const st = $('#stage'); st.replaceChildren(construir()); if (typeof avisoParcial === 'function') avisoParcial();
+  const st = $('#stage'); st.replaceChildren(construir());
 });
 /* ───── datos reales: proxy → Zammad ───── */
 const API = 'https://gored-proxy-ov5y.onrender.com';
@@ -633,57 +632,40 @@ async function pedir(ruta) {
   if (!r.ok || j.ok === false) throw new Error(j.error || 'Error ' + r.status);
   return j;
 }
-let INST_EQ = {};
-function aplicarTK(tk) {
-  INST = Object.assign({}, INST_EQ); PERS = {};
+function aplicar(tk, eq) {
+  INST = {}; PERS = {};
   (tk.instituciones || []).forEach(i => { INST[i.id] = i.nombre; });
   TK = tk.tickets.map(t => { t.id = t.n; t.i = String(t.i); return t; });
   TK.forEach(t => { nombreInst(t.i); if (!PERS[t.q]) PERS[t.q] = { rol: tk.personas[t.q] || 'Institución', inst: t.i }; });
-}
-function aplicarEQ(eq) {
-  EQ = eq.equipos.map(e => { e.i = String(e.i); e.r = e.r || 'Oficial'; e.ult = e.ult ? Date.parse(e.ult) : null; e.prox = e.prox ? Date.parse(e.prox) : null; INST_EQ[e.i] = e.n || INST_EQ[e.i] || 'Institución ' + e.i; nombreInst(e.i, e.n); return e; });
+  EQ = eq ? eq.equipos.map(e => { e.i = String(e.i); e.r = e.r || 'Oficial'; e.ult = e.ult ? Date.parse(e.ult) : null; e.prox = e.prox ? Date.parse(e.prox) : null; nombreInst(e.i, e.n); return e; }) : [];
 }
 function revision(d) {
   let r = $('#revision'); if (!r) { r = el('details'); r.id = 'revision'; r.style.cssText = 'margin:18px 0;font-size:13px;color:var(--tx3)'; $('#stage').after(r); }
   r.replaceChildren(); if (!d) return;
   const lista = (t, a, f) => { if (!a || !a.length) return; const p = el('p'); p.append(el('b', null, t + ' '), document.createTextNode(a.map(f).join(' · '))); r.append(p); };
   r.append(el('summary', null, 'Revisar quién se clasificó como personal de mantenimiento'));
-  lista('Tickets por ventana mensual (sintaxis ' + d.sintaxis + '):', d.ventanas, x => `${x.mes}: ${x.tickets}${x.truncado ? ' (recortado)' : ''}`);
   lista('Roles de Zammad (usuarios):', d.rolesZammad, x => `${x.nombre} ${x.usuarios}`);
   lista('Pidieron tickets y figuran como institución:', d.solicitantesComoInstitucion, x => `${x.nombre} (${x.tickets})`);
   lista('Atienden y se tomaron como empresa externa:', d.sinClasificar, x => `${x.nombre} (${x.tickets})`);
 }
-let parcial = false, eqListo = true, secuencia = 0;
-function avisoParcial() {
-  let a = $('#parcial'); if (!a) { a = el('p', 'hint'); a.id = 'parcial'; a.style.cssText = 'background:var(--okbg);border-radius:10px;padding:8px 12px;margin:0 0 12px'; $('#hint').after(a); }
-  const falta = modo === 'prev' ? !eqListo : parcial && !dias;
-  a.hidden = !falta; a.textContent = modo === 'prev' ? 'Cargando los equipos…' : 'Todavía se está cargando el historial completo: estos números pueden estar incompletos.';
-}
-function estampar(tk, nota) {
+function pintar(tk, eq, nota) {
+  aplicar(tk, eq);
   const b = $('#badge'); b.textContent = 'EN VIVO'; b.className = 'badge vivo';
   $('#stamp').textContent = 'datos al ' + new Date(tk.generado).toLocaleString('es-AR', { dateStyle: 'short', timeStyle: 'short' }) + (tk.truncado ? ' · período recortado por límite de Zammad' : '') + (tk.diag ? ` · ${N(tk.total)} tickets, del ${fecha(tk.diag.masViejo)} al ${fecha(tk.diag.masNuevo)}` : '') + (tk.diag && tk.diag.sinClasificar && tk.diag.sinClasificar.length ? ' · tomados como empresa externa por no estar en la lista de oficiales: ' + tk.diag.sinClasificar.slice(0, 5).map(x => x.nombre).join(', ') : '') + (nota ? ' · ' + nota : '');
   $('#refrescar').hidden = false;
   revision(tk.diag);
+  ir(path, null);
 }
-const repintar = () => { avisoParcial(); ir(path, null); };
-/* Primero se trae lo último (2 meses ≥ 30 días) y se muestra enseguida; después, de fondo, el resto del año. */
 async function cargarReal(fresco) {
-  const mi = ++secuencia, f = fresco ? '&fresco=1' : '';
-  $('#login').hidden = true; $('#carga').hidden = !!TK.length; eqListo = false; parcial = true;
+  $('#login').hidden = true; $('#carga').hidden = false;
   try {
-    pedir('/api/preventivo/gerencia').then(eq => { if (mi === secuencia) { aplicarEQ(eq); eqListo = true; if (TK.length) repintar(); } })
-      .catch(() => { eqListo = true; if (mi === secuencia && TK.length) { $('#stamp').textContent += ' · preventivo no disponible'; repintar(); } });
-    const rapido = await pedir('/api/gerencia/tickets?meses=2' + f);
-    if (mi !== secuencia) return;
-    aplicarTK(rapido); estampar(rapido, 'cargando el resto del historial…'); $('#carga').hidden = true; repintar();
-    const todo = await pedir('/api/gerencia/tickets?meses=12');
-    if (mi !== secuencia) return;
-    aplicarTK(todo); parcial = false; estampar(todo, ''); repintar();
+    const [tk, eq] = await Promise.all([pedir('/api/gerencia/tickets?meses=6' + (fresco ? '&fresco=1' : '')),
+      pedir('/api/preventivo/gerencia').catch(() => null)]);
+    pintar(tk, eq, eq ? '' : 'preventivo no disponible');
+    $('#carga').hidden = true;
   } catch (e) {
-    if (mi !== secuencia) return;
-    $('#carga').hidden = true; parcial = false;
+    $('#carga').hidden = true;
     if (e.clave) { localStorage.removeItem('go_gerencia_clave'); $('#err').textContent = e.message; $('#login').hidden = false; $('#clave').focus(); }
-    else if (TK.length) { $('#stamp').textContent += ' · no se pudo completar la carga: ' + e.message; repintar(); }
     else { $('#cargaTxt').textContent = 'No se pudo cargar: ' + e.message; $('#carga').hidden = false; }
   }
 }
