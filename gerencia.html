@@ -613,13 +613,13 @@ $('#modo').addEventListener('click', e => {
   guardado[modo] = path; modo = b.dataset.md;
   document.querySelectorAll('#modo button').forEach(x => x.setAttribute('aria-pressed', x === b));
   $('#periodo').style.visibility = modo === 'tk' ? 'visible' : 'hidden';
-  ir(guardado[modo], e);
+  ir(guardado[modo], e); if (NUEVO) avisoPeriodo();
 });
 $('#back').onclick = e => ir(path.slice(0, -1), e);
 $('#periodo').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b) return;
   meses = +b.dataset.m; dias = meses === 1 ? 30 : 0; document.querySelectorAll('#periodo button').forEach(x => x.setAttribute('aria-pressed', x === b));
-  const st = $('#stage'); st.replaceChildren(construir());
+  const st = $('#stage'); st.replaceChildren(construir()); if (NUEVO) avisoPeriodo();
 });
 /* ───── datos reales: proxy → Zammad ───── */
 const API = 'https://gored-proxy-ov5y.onrender.com';
@@ -661,28 +661,37 @@ if (NUEVO) document.getElementById('periodo').insertAdjacentHTML('beforeend', '<
 /* Modo nuevo: historial completo armado en el servidor, sin el tope de la búsqueda de Zammad.
    Mientras el servidor lo arma se muestra lo que ya hay y se vuelve a pedir cada 4 segundos. */
 let vuelta = 0, eqNuevo = null;
+function avisoNuevo(txt) {
+  let a = $('#parcial'); if (!a) { a = el('p', 'hint'); a.id = 'parcial'; a.style.cssText = 'background:var(--okbg);border-radius:10px;padding:8px 12px;margin:0 0 12px'; $('#hint').after(a); }
+  a.hidden = !txt; a.textContent = txt || '';
+}
+let soloRapido = false;
+const avisoPeriodo = () => avisoNuevo(soloRapido && !dias && modo === 'tk' ? 'El historial de 3 a 12 meses todavía se está cargando: en unos segundos se actualiza solo. Mientras tanto estos números pueden estar incompletos.' : '');
+/* Entrada rápida: los últimos 30 días se piden con una consulta chica y se muestran enseguida.
+   En paralelo el servidor arma (o ya tiene) el historial completo; cuando está, reemplaza a lo rápido. */
 async function cargarNuevo(fresco) {
   const mi = ++vuelta;
   $('#login').hidden = true; $('#carga').hidden = !!TK.length;
   try {
     const eqP = pedir('/api/preventivo/gerencia').catch(() => null);
-    let tk = await pedir('/api/gerencia/historial' + (fresco ? '?fresco=1' : ''));
-    while (!tk.completo && !tk.total) {
-      $('#cargaTxt').textContent = 'El servidor está armando el historial completo (la primera vez tarda 1 o 2 minutos)…';
-      await new Promise(ok => setTimeout(ok, 4000)); if (mi !== vuelta) return;
-      tk = await pedir('/api/gerencia/historial');
-    }
-    eqNuevo = await eqP;
-    pintar(tk, eqNuevo, tk.completo ? '' : `cargando historial: ya hay datos desde el ${fecha(tk.cargadoDesde)}…`);
-    $('#carga').hidden = true;
-    while (!tk.completo) {
-      await new Promise(ok => setTimeout(ok, 4000)); if (mi !== vuelta) return;
-      tk = await pedir('/api/gerencia/historial');
-      pintar(tk, eqNuevo, tk.completo ? '' : `cargando historial: ya hay datos desde el ${fecha(tk.cargadoDesde)}…`);
-    }
+    const histP = pedir('/api/gerencia/historial' + (fresco ? '?fresco=1' : ''));
+    const gana = await Promise.race([histP.then(h => h.completo ? h : null), new Promise(ok => setTimeout(() => ok(null), 2500))]);
+    let tk = gana;
+    if (!tk) {
+      const rapido = await pedir('/api/gerencia/tickets?meses=1' + (fresco ? '&fresco=1' : ''));
+      if (mi !== vuelta) return;
+      soloRapido = true; eqNuevo = await eqP;
+      pintar(rapido, eqNuevo, 'cargando el historial de 3 a 12 meses…'); $('#carga').hidden = true; avisoPeriodo();
+      tk = await histP;
+      while (!tk.completo) { await new Promise(ok => setTimeout(ok, 4000)); if (mi !== vuelta) return; tk = await pedir('/api/gerencia/historial'); }
+    } else eqNuevo = await eqP;
+    if (mi !== vuelta) return;
+    soloRapido = false; pintar(tk, eqNuevo, ''); $('#carga').hidden = true; avisoPeriodo();
   } catch (e) {
+    if (mi !== vuelta) return;
     $('#carga').hidden = true;
     if (e.clave) { localStorage.removeItem('go_gerencia_clave'); $('#err').textContent = e.message; $('#login').hidden = false; }
+    else if (TK.length) { $('#stamp').textContent += ' · no se pudo cargar el historial: ' + e.message; }
     else { $('#cargaTxt').textContent = 'No se pudo cargar: ' + e.message; $('#carga').hidden = false; }
   }
 }
