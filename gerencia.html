@@ -652,7 +652,7 @@ function revision(d) {
 const AREAS = { '1': 'Mantenimiento', '7': 'Hotelería' };
 let area = '1', TK_TODO = [];
 function filtrarArea() {
-  const hay = new Set(TK_TODO.map(t => t.a).filter(Boolean));
+  const hay = new Set(TK_TODO.map(t => t.a).filter(a => AREAS[a]));   // solo las áreas conocidas tienen botón
   let seg = $('#area');
   if (hay.size > 1 && !seg) {
     seg = el('div', 'seg'); seg.id = 'area'; seg.setAttribute('role', 'group'); seg.setAttribute('aria-label', 'Área');
