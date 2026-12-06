@@ -25,6 +25,18 @@ body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-app
 button{font:inherit;color:inherit;cursor:pointer}
 #periodo button:disabled{opacity:.35;cursor:progress}
 .firma{text-align:center;font-size:12px;color:var(--tx3);opacity:.75;margin:28px 0 18px;letter-spacing:.02em}
+body[data-modo=prev] #area,body[data-modo=prov] #area{visibility:hidden}
+.pgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(270px,1fr));gap:14px}
+.pcard{background:var(--surface);border:1px solid var(--line);border-radius:14px;padding:14px 16px;text-align:left;display:block;width:100%;color:inherit;font:inherit}
+.pcard:hover{border-color:var(--one)}
+.ph{display:flex;gap:12px;align-items:center;margin-bottom:10px}
+.pn{width:50px;height:50px;border-radius:50%;border:4px solid;display:grid;place-items:center;font-weight:700;font-size:18px;flex:none;font-variant-numeric:tabular-nums}
+.pt{font-weight:700;font-size:15px}.ps{font-size:12px;color:var(--tx2);margin-top:1px}
+.mini{margin-top:9px}.mh{display:flex;justify-content:space-between;font-size:12px;margin-bottom:3px}
+.mt{height:7px;border-radius:4px;background:var(--line);overflow:hidden}.mf{height:100%;border-radius:4px;transition:width .7s cubic-bezier(.2,.7,.2,1)}
+.md{font-size:11px;color:var(--tx3);margin-top:2px}
+.como p{margin:0 0 7px;font-size:14px}
+.tabla{width:100%;border-collapse:collapse;font-size:13px}.tabla th{text-align:left;color:var(--tx3);font-weight:600;padding:4px 6px}.tabla td{padding:6px;border-top:1px solid var(--line)}
 </style>
 </head>
 <body>
@@ -65,7 +77,7 @@ h1{font-size:21px;margin:0;letter-spacing:-.01em}
     <h1>Panel Gerencial · Mantenimiento<span class="badge" id="badge"></span></h1>
     <div class="sub">Grupo Oroño · <span id="stamp"></span> <button class="back" id="refrescar" hidden>↻ Actualizar</button></div>
   </div>
-  <div class="ctl"><div class="seg" id="modo" role="group" aria-label="Qué ver"><button data-md="tk" aria-pressed="true">Tickets</button><button data-md="prev" aria-pressed="false">Preventivo</button></div>
+  <div class="ctl"><div class="seg" id="modo" role="group" aria-label="Qué ver"><button data-md="tk" aria-pressed="true">Tickets</button><button data-md="prev" aria-pressed="false">Preventivo</button><button data-md="prov" aria-pressed="false">Proveedores</button></div>
   <div class="seg" id="periodo" role="group" aria-label="Período">
     <button data-m="1" aria-pressed="true">30 días</button>
     <button data-m="3" aria-pressed="false">3 meses</button>
@@ -274,10 +286,10 @@ const reducido = matchMedia('(prefers-reduced-motion:reduce)').matches;
 const raf2 = f => requestAnimationFrame(() => requestAnimationFrame(f));
 
 /* ───── navegación: el camino es una lista de filtros (institución › centro de costo › persona…) ───── */
-let meses = 1, dias = 30, path = [], modo = 'tk'; const guardado = { tk: [], prev: [] };
+let meses = 1, dias = 30, path = [], modo = 'tk'; const guardado = { tk: [], prev: [], prov: [] };
 const NOMBRE = { i: v => INST[v], cc: v => v, q: v => v, o: v => v, k: v => v,
   g: v => v ? 'Pedidos de mantenimiento' : 'Pedidos de la institución', t: v => v ? 'Tercerizado' : 'Interno',
-  e: v => v === 'abiertos' ? 'Abiertos' : v === 'venc' ? 'Vencidos' : ESTADO[v], z: v => v, r: v => rl(v), s: v => SEM[v][0], y: v => v };
+  e: v => v === 'abiertos' ? 'Abiertos' : v === 'venc' ? 'Vencidos' : ESTADO[v], z: v => v, r: v => rl(v), s: v => SEM[v][0], y: v => v, p: v => capitalizar(v) };
 const lab = n => NOMBRE[n.t](n.v);
 const campo = { i: t => t.i, cc: t => t.cc, q: t => t.q, o: t => t.o, k: t => t.k, g: t => t.qm, t: t => t.t };
 function enAlcance(p) {
@@ -586,7 +598,101 @@ function construirPrev() {
   C('c12', 'Equipos que hay que atender', '¿Cuáles son los más urgentes?', 'Los equipos con el preventivo más atrasado o más próximo a vencer, con su ubicación y responsable.', listaEq(E));
   return v;
 }
-function construir() { return modo === 'prev' ? construirPrev() : construirTK(); }
+/* ───── Proveedores: calificación (la misma cuenta del panel de control) ───── */
+const capitalizar = t => String(t).replace(/(^|\s)(\p{L})/gu, (m, a, c) => a + c.toUpperCase());
+const NIVEL = { verde: ['Bien', 'var(--sv)'], amarillo: ['En observación', 'var(--sa)'], rojo: ['Atención', 'var(--sr)'], sin_datos: ['Sin datos suficientes', 'var(--sg)'] };
+let CAL = null, calMsg = 'Calculando las calificaciones…', calPidiendo = false;
+async function cargarCal() {
+  if (calPidiendo) return; calPidiendo = true; calMsg = 'Calculando las calificaciones… (puede tardar unos segundos)';
+  try { CAL = await pedir('/api/preventivo/gerencia/calificacion'); }
+  catch (e) { calMsg = 'No se pudieron cargar las calificaciones: ' + e.message; }
+  calPidiendo = false;
+  if (modo === 'prov') ir(path, null);
+}
+const colorNota = (n, c) => n === null || n === undefined ? 'var(--sg)' : n >= c.nivel_verde ? 'var(--sv)' : n >= c.nivel_amarillo ? 'var(--sa)' : 'var(--sr)';
+/** Las tres partes de la nota de un proveedor, con su porcentaje y el detalle en números. */
+function partesProv(p, c) {
+  const a = p.componentes.auditorias, t = p.componentes.tickets, v = p.componentes.vencidos;
+  const sd = (x, min) => x.sin_datos ? 'No se pudo leer' : `Faltan datos (mínimo ${min})`;
+  return [
+    { k: 'auditorias', l: 'Auditorías', nota: a.nota, peso: c.peso_auditorias,
+      d: a.nota === null ? `${a.realizadas} realizadas · faltan datos (mínimo ${c.min_calificacion})` : `${p.conformes} conformes y ${p.observaciones} con observación de ${p.realizadas}` },
+    { k: 'tickets', l: 'Tickets cerrados a tiempo', nota: t.nota, peso: c.peso_tickets,
+      d: t.nota === null ? sd(t, c.min_calificacion) : `${t.a_tiempo} de ${t.eventos}` + (t.promedio_dias !== null ? ` · promedio ${String(t.promedio_dias).replace('.', ',')} días` : '') },
+    { k: 'vencidos', l: 'Preventivos hechos a tiempo', nota: v.nota, peso: c.peso_vencidos,
+      d: v.nota === null ? sd(v, c.min_calificacion) : `${v.a_tiempo} de ${v.eventos}` + (v.vencidos_hoy ? ` · ${v.vencidos_hoy} vencido${v.vencidos_hoy === 1 ? '' : 's'} hoy` : '') }];
+}
+function miniBarra(x, c) {
+  const r = el('div', 'mini'), t = el('div', 'mt'), f = el('div', 'mf');
+  f.style.width = (x.nota === null ? 0 : x.nota) + '%'; f.style.background = colorNota(x.nota, c); t.append(f);
+  const top = el('div', 'mh'); top.append(el('span', null, x.l), el('b', null, x.nota === null ? '—' : x.nota + ' %'));
+  r.append(top, t, el('div', 'md', x.d)); return r;
+}
+function tarjetaProv(p, c, ev) {
+  const b = el('button', 'pcard'), niv = NIVEL[p.nivel] || NIVEL.sin_datos;
+  const cab = el('div', 'ph'), n = el('div', 'pn', p.calificacion === null ? '—' : String(p.calificacion));
+  n.style.borderColor = niv[1]; n.style.color = niv[1];
+  const q = el('div'); q.append(el('div', 'pt', capitalizar(p.proveedor)), el('div', 'ps', niv[0] + (p.equipos ? ` · ${p.equipos} equipos` : '')));
+  cab.append(n, q); b.append(cab);
+  partesProv(p, c).forEach(x => b.append(miniBarra(x, c)));
+  b.onclick = e => ir([{ t: 'p', v: p.proveedor }], e); return b;
+}
+function resumenCal(c, avisos) {
+  const d = el('div', 'resumen'), h = el('div', 'hint');
+  h.style.margin = '0';
+  h.textContent = `Cada proveedor recibe una nota de 0 a 100 con lo ocurrido en los últimos ${c.ventana_dias} días. Combina tres cosas: ` +
+    `auditorías de los oficiales (pesa ${c.peso_auditorias} %), tickets cerrados dentro del plazo (${c.peso_tickets} %) y preventivos hechos a tiempo (${c.peso_vencidos} %). ` +
+    `Si a un proveedor le falta información de alguna parte, esa parte no cuenta y el peso se reparte entre las otras. ` +
+    `Verde desde ${c.nivel_verde}, amarillo desde ${c.nivel_amarillo}.`;
+  d.append(h);
+  (avisos || []).forEach(a => { const w = el('p', 'hint', '⚠ ' + a); w.style.color = 'var(--crit)'; d.append(w); });
+  return d;
+}
+function construirProv() {
+  const v = el('div', 'view'); fijo.clear();
+  if (!CAL) { const m = el('p', 'hint', calMsg); m.style.padding = '18px 4px'; v.append(m); cargarCal(); return v; }
+  if (!CAL.habilitada) { v.append(el('p', 'hint', 'La auditoría de proveedores todavía no está activada en el preventivo.')); return v; }
+  const c = CAL.criterio, last = path[path.length - 1];
+  const p = last && CAL.proveedores.find(x => x.proveedor === last.v);
+  let d = 0; const add = x => { x.style.setProperty('--d', d++); v.append(x); };
+  if (!p) {
+    add(resumenCal(c, CAL.avisos));
+    const lista = [...CAL.proveedores].sort((a, b) => (b.calificacion ?? -1) - (a.calificacion ?? -1) || a.proveedor.localeCompare(b.proveedor));
+    const g = el('div', 'pgrid'); lista.forEach(x => g.append(tarjetaProv(x, c))); add(g);
+    return v;
+  }
+  const niv = NIVEL[p.nivel] || NIVEL.sin_datos, partes = partesProv(p, c);
+  const w = el('div', 'perfil'), av = el('div', 'av', capitalizar(p.proveedor).split(' ').slice(0, 2).map(x => x[0]).join('').toUpperCase()), q = el('div');
+  q.append(el('h2', null, capitalizar(p.proveedor)), el('span', 'rol', niv[0]),
+    el('div', 's', `Mantiene ${p.equipos} equipos` + (p.pendientes ? ` · ${p.pendientes} auditorías pendientes${p.vencidas ? ` (${p.vencidas} vencidas)` : ''}` : '') + '.'));
+  w.append(av, q); add(w);
+  const k = el('div', 'kpis');
+  const kp = (n, l, dd, col) => { const x = el('div', 'kpi'); const nn = el('div', 'n', n); if (col) nn.style.color = col; x.append(nn, el('div', 'l', l), el('div', 'd', dd)); return x; };
+  k.append(kp(p.calificacion === null ? '—' : String(p.calificacion), 'Nota final', niv[0], niv[1]));
+  partes.forEach(x => k.append(kp(x.nota === null ? '—' : x.nota + ' %', x.l, x.d, colorNota(x.nota, c))));
+  add(k);
+  const g = el('div', 'grid'); g.style.setProperty('--d', d++); v.append(g);
+  // cómo se armó la nota
+  const con = partes.filter(x => x.nota !== null && x.peso > 0), tot = con.reduce((a, x) => a + x.peso, 0);
+  const cuerpo = el('div', 'como');
+  if (!con.length) cuerpo.append(el('p', 'hint', 'Todavía no hay datos suficientes para calificar a este proveedor.'));
+  con.forEach(x => cuerpo.append(el('p', null, `${x.l}: ${x.nota} % × peso ${Math.round(100 * x.peso / tot)} % = ${(x.nota * x.peso / tot).toFixed(1).replace('.', ',')} puntos`)));
+  partes.filter(x => x.nota === null).forEach(x => { const m = el('p', 'hint', `${x.l}: sin datos suficientes, no cuenta en la nota.`); cuerpo.append(m); });
+  g.append(card('c6', 'Cómo se calculó la nota', '¿De dónde sale este número?', 'La nota final es el promedio ponderado de las partes que tienen datos. Cada parte vale su porcentaje de cumplimiento (0 a 100) y se multiplica por el peso que tiene en la fórmula. Los pesos se configuran en el panel de control.', cuerpo));
+  // tickets por prioridad
+  const pp = p.componentes.tickets.por_prioridad || {}, ks = Object.keys(pp);
+  if (ks.length) {
+    const orden = ['vital', 'alta', 'media', 'baja', 'sin'], nom = { vital: 'Vital', alta: 'Alta', media: 'Media', baja: 'Baja', sin: 'Sin prioridad' };
+    const tb = el('table', 'tabla'), th = el('tr'); ['Prioridad', 'Plazo', 'A tiempo', 'Tarde', 'Abiertos'].forEach(x => th.append(el('th', null, x))); tb.append(th);
+    ks.sort((a, b) => orden.indexOf(a) - orden.indexOf(b)).forEach(kk => {
+      const f = pp[kk], tr = el('tr');
+      [nom[kk] || kk, `${String(f.meta).replace('.', ',')} ${f.meta === 1 ? 'día' : 'días'}`, f.a_tiempo, f.tarde, f.abiertos].forEach(x => tr.append(el('td', null, String(x)))); tb.append(tr);
+    });
+    g.append(card('c6', 'Tickets por prioridad', '¿Cuánto tiempo tiene cada tipo de pedido?', 'Cada prioridad tiene su plazo para resolverse. "Tarde" incluye los tickets cerrados fuera de plazo y los que siguen abiertos y ya lo pasaron. Los abiertos que todavía están en plazo no cuentan.', tb));
+  }
+  return v;
+}
+function construir() { return modo === 'prev' ? construirPrev() : modo === 'prov' ? construirProv() : construirTK(); }
 
 /* ───── ir a otra vista con animación: círculo que se abre desde donde se hizo clic ───── */
 function ir(nuevo, ev) {
@@ -602,20 +708,20 @@ function ir(nuevo, ev) {
 }
 function barraNav() {
   const c = $('#crumbs'); c.replaceChildren();
-  const items = [{ n: modo === 'prev' ? 'Preventivo · Grupo' : 'Grupo Oroño', p: [] }, ...path.map((n, k) => ({ n: lab(n), p: path.slice(0, k + 1) }))];
+  const items = [{ n: modo === 'prev' ? 'Preventivo · Grupo' : modo === 'prov' ? 'Proveedores' : 'Grupo Oroño', p: [] }, ...path.map((n, k) => ({ n: lab(n), p: path.slice(0, k + 1) }))];
   items.forEach((it, k) => {
     if (k) c.append(el('span', 'sep', '›'));
     if (k === items.length - 1) c.append(el('span', 'cur', it.n));
     else { const b = el('button', null, it.n); b.onclick = e => ir(it.p, e); c.append(b); }
   });
   $('#back').disabled = !path.length;
-  $('#hint').textContent = path.length ? '' : modo === 'prev' ? 'Tocá una institución, un color o una empresa para ver qué equipos tienen el preventivo vencido.' : 'Tocá una institución, un gráfico o una persona para entrar en el detalle. Arriba podés volver atrás en cualquier momento.';
+  $('#hint').textContent = path.length ? '' : modo === 'prov' ? 'Tocá un proveedor para ver cómo se armó su nota.' : modo === 'prev' ? 'Tocá una institución, un color o una empresa para ver qué equipos tienen el preventivo vencido.' : 'Tocá una institución, un gráfico o una persona para entrar en el detalle. Arriba podés volver atrás en cualquier momento.';
 }
 $('#modo').addEventListener('click', e => {
   const b = e.target.closest('button'); if (!b || b.dataset.md === modo) return;
   guardado[modo] = path; modo = b.dataset.md;
   document.querySelectorAll('#modo button').forEach(x => x.setAttribute('aria-pressed', x === b));
-  $('#periodo').style.visibility = modo === 'tk' ? 'visible' : 'hidden';
+  $('#periodo').style.visibility = modo === 'tk' ? 'visible' : 'hidden'; document.body.dataset.modo = modo;
   ir(guardado[modo], e); if (NUEVO) avisoPeriodo();
 });
 $('#back').onclick = e => ir(path.slice(0, -1), e);
@@ -727,6 +833,7 @@ async function cargarNuevo(fresco) {
   }
 }
 async function cargarReal(fresco) {
+  if (fresco) CAL = null;
   if (NUEVO) return cargarNuevo(fresco);
   $('#login').hidden = true; $('#carga').hidden = false;
   try {
