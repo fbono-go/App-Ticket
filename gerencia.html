@@ -24,6 +24,7 @@
 body{margin:0;background:var(--bg);color:var(--tx);font:15px/1.45 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 button{font:inherit;color:inherit;cursor:pointer}
 #periodo button:disabled{opacity:.35;cursor:progress}
+.firma{text-align:center;font-size:12px;color:var(--tx3);opacity:.75;margin:28px 0 18px;letter-spacing:.02em}
 </style>
 </head>
 <body>
@@ -185,6 +186,7 @@ button.dl:hover{background:var(--bg)}
 <div id="tip" role="tooltip"></div>
 </div>
 
+<footer class="firma">Creado por Franco Bono</footer>
 <div class="cubre" id="login" hidden><form class="caja" id="fl"><h2>Panel Gerencial</h2><p>Ingresá la clave de acceso.</p><input id="clave" type="password" autocomplete="current-password" aria-label="Clave" required><p class="err" id="err" role="alert"></p><button>Entrar</button></form></div>
 <div class="cubre" id="carga" hidden><div class="caja"><h2>Trayendo los datos…</h2><p id="cargaTxt">Puede tardar hasta un minuto la primera vez.</p></div></div>
 <script>
