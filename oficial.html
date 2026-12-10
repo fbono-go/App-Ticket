@@ -197,7 +197,10 @@ textarea{resize:vertical;}
           <div class="pt">Mis tickets</div>
           <div class="ps" id="espera-sub">Cargando…</div>
         </div>
-        <button class="back" onclick="refrescar(true)" title="Actualizar"><i class="ti ti-refresh" id="ic-refresh"></i></button>
+        <div style="display:flex;gap:8px;align-items:center;">
+          <button onclick="Cerrados.abrir({proxy:PROXY,owner_id:MI_ID,titulo:MI_NOMBRE})" style="display:flex;align-items:center;gap:5px;background:var(--surface);border:0.5px solid var(--border);border-radius:20px;padding:7px 12px;font:inherit;font-size:12px;font-weight:600;color:var(--text);cursor:pointer;"><i class="ti ti-circle-check" style="color:var(--green);font-size:15px;"></i>Cerrados</button>
+          <button class="back" onclick="refrescar(true)" title="Actualizar"><i class="ti ti-refresh" id="ic-refresh"></i></button>
+        </div>
       </div>
       <div class="frow" id="filtros">
         <button class="fbtn active" data-f="todos" onclick="setFiltro(this)">Todos</button>
@@ -422,7 +425,7 @@ textarea{resize:vertical;}
    No se agregó ni se modificó nada en server.js.
    ═══════════════════════════════════════════════════════════ */
 
-const APP_BUILD   = 'OF-v19';
+const APP_BUILD   = 'OF-v20';
 const CFG_KEY     = 'gored_oficial_cfg';
 const CACHE_KEY   = 'gored_oficial_tickets';
 const CACHE_TTL   = 5 * 60 * 1000;    // pintado instantáneo desde caché
@@ -1737,5 +1740,6 @@ function renderUltimos(lista){
 <script src="./jsqr.min.js?v=5"></script>
 <script>window.PREV_ROL = 'oficial';</script>
 <script src="./preventivo-ui.js?v=18"></script>
+<script src="./cerrados-ui.js?v=1"></script>
 </body>
 </html>

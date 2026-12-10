@@ -332,6 +332,11 @@ textarea{resize:vertical;}
           <div class="nc-count" style="color:var(--red);" id="cnt-venc2">—</div>
           <div class="nc-title">Vencidos</div><div class="nc-sub">Míos</div>
         </div>
+        <div class="nc" style="grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:12px;" onclick="Cerrados.abrir({proxy:PROXY,owner_id:MY_ID,titulo:'Míos'})">
+          <i class="ti ti-chevron-right nc-arr" style="top:50%;transform:translateY(-50%);"></i>
+          <div class="nc-icon" style="background:var(--green-bg);margin-bottom:0;"><i class="ti ti-circle-check" style="color:var(--green);"></i></div>
+          <div><div class="nc-title">Cerrados</div><div class="nc-sub">Los tickets que cerré</div></div>
+        </div>
       </div>
       <div style="height:12px;"></div>
       <div id="alert-wrap"></div>
@@ -929,7 +934,7 @@ function nombreSubcategoria(id){ return SUBCATEGORIAS[id] || SUBCATEGORIAS[parse
 const TASKS_CLIENT_ID = '479850508735-39oqo31bi7ih99fc1a16kcb0qdsqmlkt.apps.googleusercontent.com';
 const TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks';
 const GT_BUILD = 'GT-v5-clientid'; // marcador de versión para diagnosticar caché
-const APP_BUILD = 'COORD-v3';        // versión de la app; debe coincidir con ?v= del módulo
+const APP_BUILD = 'COORD-v4';        // versión de la app; debe coincidir con ?v= del módulo
 document.addEventListener('DOMContentLoaded', function(){
   const el = document.getElementById('app-build');
   if(el) el.textContent = 'Build ' + APP_BUILD +
@@ -3966,5 +3971,6 @@ window.addEventListener('load', async function(){
 
 </script>
 
+<script src="./cerrados-ui.js?v=1"></script>
 </body>
 </html>

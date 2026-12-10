@@ -333,6 +333,11 @@ textarea{resize:vertical;}
           <div class="nc-count" style="color:var(--red);" id="cnt-venc2">—</div>
           <div class="nc-title">Vencidos</div><div class="nc-sub">Del sector</div>
         </div>
+        <div class="nc" style="grid-column:1/-1;display:flex;align-items:center;gap:12px;padding:12px;" onclick="Cerrados.abrir({proxy:PROXY,sector_id:SECTOR_ID,titulo:'Sector '+sectorInfo(SECTOR_ID).letra})">
+          <i class="ti ti-chevron-right nc-arr" style="top:50%;transform:translateY(-50%);"></i>
+          <div class="nc-icon" style="background:var(--green-bg);margin-bottom:0;"><i class="ti ti-circle-check" style="color:var(--green);"></i></div>
+          <div><div class="nc-title">Cerrados</div><div class="nc-sub">Historial del sector, por oficial y proveedor</div></div>
+        </div>
       </div>
       <div class="sl">Mi equipo</div>
       <div class="ngrid3" id="equipo-grid" style="margin-bottom:4px;"></div>
@@ -1006,7 +1011,7 @@ function nombreSubcategoria(id){ return SUBCATEGORIAS[id] || SUBCATEGORIAS[parse
 const TASKS_CLIENT_ID = '479850508735-39oqo31bi7ih99fc1a16kcb0qdsqmlkt.apps.googleusercontent.com';
 const TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks';
 const GT_BUILD = 'GT-v5-clientid'; // marcador de versión para diagnosticar caché
-const APP_BUILD = 'SUP-v6';        // versión de la app; debe coincidir con ?v= del módulo
+const APP_BUILD = 'SUP-v7';        // versión de la app; debe coincidir con ?v= del módulo
 document.addEventListener('DOMContentLoaded', function(){
   const el = document.getElementById('app-build');
   if(el) el.textContent = 'Build ' + APP_BUILD +
@@ -4279,5 +4284,6 @@ window.addEventListener('load', async function(){
      No modifica nada del código de arriba. -->
 <script src="./ticket-correctivo.js?v=1"></script>
 <script src="./bandeja-ui.js?v=9"></script>
+<script src="./cerrados-ui.js?v=1"></script>
 </body>
 </html>
