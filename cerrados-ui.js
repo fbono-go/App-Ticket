@@ -1,5 +1,5 @@
 /* ═══════════════════════════════════════════════════════════
-   GO Mantenimiento · Visor de tickets CERRADOS (CERR-v1)
+   GO Mantenimiento · Visor de tickets CERRADOS + buscador por número (CERR-v2)
    Un solo módulo para todas las apps. Cada app lo abre con su contexto:
      Supervisor  → Cerrados.abrir({proxy, sector_id, titulo})  todo el sector,
                    con filtro "Cerrado por" (oficiales y proveedores).
@@ -8,6 +8,8 @@
    Endpoints del proxy:
      GET /api/cerrados?sector_id|owner_id&dias=N  → lista liviana
      GET /api/cerrado/:id                         → descripción, notas, fotos
+     GET /api/buscar-ticket?numero=N              → un ticket en cualquier estado
+   Buscador: Cerrados.buscar({proxy}) — solo lectura, cualquier sector.
    Usa las clases del anfitrión (.screen, .ph-row, .back, .frow, .fbtn,
    .dcard, .ddesc, .badge) y agrega las suyas con prefijo cz- .
    ═══════════════════════════════════════════════════════════ */
@@ -17,11 +19,12 @@
   const PERIODOS = [[7, '7 días'], [30, '30 días'], [90, '90 días'], [365, '1 año']];
   const POR_PAGINA = 60;
   const CACHE_MS = 3 * 60 * 1000;
+  const ESTADO = { 1: ['Nuevo', 'blue'], 2: ['Abierto', 'amber'], 4: ['Cerrado', 'green'] };
   const PRIO = { 5: ['Vital', 'b-vital'], 2: ['Alta', 'b-alta'], 6: ['Media', 'b-media'], 7: ['Baja', 'b-baja'] };
 
   const st = {
     ctx: null, dias: 30, lista: [], quien: 'todos', q: '', mostrados: POR_PAGINA,
-    ctrl: null, listas: new Map(), detalles: new Map(), activo: null, nombres: null
+    ctrl: null, listas: new Map(), detalles: new Map(), activo: null, nombres: null, proxy: ''
   };
 
   const $ = (id) => document.getElementById(id);
@@ -135,10 +138,26 @@
     det.innerHTML = `
       <div class="ph-row">
         <button class="back" onclick="history.back()" aria-label="Volver"><i class="ti ti-arrow-left"></i></button>
-        <div class="pt" style="font-size:18px;">Ticket cerrado</div>
+        <div class="pt" style="font-size:18px;">Detalle del ticket</div>
       </div>
       <div style="padding:0 16px 16px;" id="cz-det"></div>`;
     cont.appendChild(det);
+
+    const bus = document.createElement('div');
+    bus.className = 'screen';
+    bus.id = 's-buscar';
+    bus.innerHTML = `
+      <div class="ph-row">
+        <button class="back" onclick="history.back()" aria-label="Volver"><i class="ti ti-arrow-left"></i></button>
+        <div><div class="pt" style="font-size:18px;">Buscar ticket</div><div class="ps">Por número, en cualquier estado</div></div>
+      </div>
+      <form class="cz-ctl" id="cz-bform" style="display:flex;gap:8px;">
+        <div class="cz-buscar" style="flex:1;"><i class="ti ti-hash"></i>
+          <input id="cz-bnum" inputmode="numeric" autocomplete="off" placeholder="Número de ticket"/></div>
+        <button class="fbtn active" type="submit" style="padding:0 18px;font-size:14px;">Buscar</button>
+      </form>
+      <div id="cz-bres"></div>`;
+    cont.appendChild(bus);
 
     const lb = document.createElement('div');
     lb.className = 'cz-lb';
@@ -156,6 +175,7 @@
       if (b) { st.quien = b.dataset.q; st.mostrados = POR_PAGINA; pintar(); }
     };
     $('cz-ref').onclick = () => cargar(true);
+    $('cz-bform').onsubmit = (e) => { e.preventDefault(); buscarNumero(); };
     let tq = 0;
     $('cz-q').oninput = (e) => {
       clearTimeout(tq);
@@ -164,7 +184,7 @@
     $('cz-list').onclick = (e) => {
       if (e.target.closest('.cz-mas')) { st.mostrados += POR_PAGINA; pintar(); return; }
       const c = e.target.closest('.cz-tk');
-      if (c) abrirDetalle(+c.dataset.id);
+      if (c) abrirDetalle(st.lista.find((x) => x.id === +c.dataset.id));
     };
     $('cz-det').onclick = (e) => {
       const img = e.target.closest('.cz-fotos img');
@@ -273,25 +293,25 @@
     return valor ? `<div class="drow"><span class="dlbl"><i class="ti ti-${icono}"></i>${etiqueta}</span><span class="dval">${esc(valor)}</span></div>` : '';
   }
 
-  function abrirDetalle(id) {
-    const t = st.lista.find((x) => x.id === id);
+  function abrirDetalle(t) {
     if (!t) return;
-    st.activo = id;
+    st.activo = t.id;
     const p = PRIO[t.priority_id] || PRIO[6];
+    const cerrado = t.state_id === undefined || t.state_id === 4;   // la lista de cerrados no trae estado
+    const e = ESTADO[cerrado ? 4 : t.state_id] || ['Otro estado', 'text3'];
     $('cz-det').innerHTML = `
       <div class="cz-num" style="margin-bottom:4px;">#${esc(t.number)}</div>
       <div style="font-size:18px;font-weight:700;line-height:1.4;margin-bottom:10px;">${esc(t.title || 'Sin título')}</div>
       <div style="display:flex;gap:8px;margin-bottom:14px;"><span class="badge ${p[1]}">${p[0]}</span>
-        <span class="badge" style="background:var(--green-bg);color:var(--green);">Cerrado</span></div>
+        <span class="badge" style="background:var(--${e[1]}-bg,var(--surface2));color:var(--${e[1]});">${e[0]}</span></div>
       <div class="dcard">
         ${fila('building', 'Institución', t._inst)}
         <div id="cz-lugar"></div>
         ${fila('tag', 'Categoría', t._cat)}
         ${fila('user', 'Solicitante', t.customer_name)}
-        ${fila('user-check', 'Cerrado por', t.owner_name)}
+        ${fila('user-check', cerrado ? 'Cerrado por' : 'Asignado a', t.owner_name)}
         ${fila('calendar', 'Creado', fecha(t.created_at))}
-        ${fila('circle-check', 'Cerrado', fecha(t.close_at))}
-        ${fila('hourglass', 'Resolución', duracion(t._res))}
+        ${cerrado ? fila('circle-check', 'Cerrado', fecha(t.close_at)) + fila('hourglass', 'Resolución', duracion(t._res)) : ''}
       </div>
       <div id="cz-extra"><div class="cz-msg" style="padding:16px;"><i class="ti ti-loader-2 cz-spin"></i>Cargando descripción y notas…</div></div>`;
     mostrar('s-cerr-det');
@@ -302,7 +322,7 @@
     let d = st.detalles.get(t.id);
     if (!d) {
       try {
-        const r = await fetch(st.ctx.proxy + '/api/cerrado/' + t.id);
+        const r = await fetch(st.proxy + '/api/cerrado/' + t.id);
         if (!r.ok) throw new Error('HTTP ' + r.status);
         d = await r.json();
         st.detalles.set(t.id, d);
@@ -312,15 +332,37 @@
       }
     }
     if (st.activo !== t.id) return;               // el usuario ya abrió otro
+    const cerrado = t.state_id === undefined || t.state_id === 4;
     $('cz-lugar').innerHTML = fila('map-pin', 'Lugar', d.place) + fila('map-pin-filled', 'Detalle del lugar', d.place_detail) + fila('stairs', 'Piso', d.floor);
     // Sin espacios entre etiquetas: .ddesc puede venir con white-space:pre-* del anfitrión.
     const notas = d.notas.map((n) => '<div class="cz-nota"><div class="cz-nota-h">' + esc(n.autor || 'Nota') + ' · ' +
       fecha(n.fecha) + '</div><div class="cz-nota-t">' + esc(n.texto) + '</div></div>').join('');
     $('cz-extra').innerHTML =
       `<div class="ddesc"><div class="ddesc-title">Descripción del evento</div><div style="white-space:pre-wrap;">${esc(d.descripcion || 'Sin descripción')}</div></div>` +
-      `<div class="ddesc"><div class="ddesc-title">Notas y cierre</div><div>${notas || '<span style="color:var(--text3);">El ticket se cerró sin nota.</span>'}</div></div>` +
+      `<div class="ddesc"><div class="ddesc-title">${cerrado ? 'Notas y cierre' : 'Notas'}</div><div>${notas ||
+        '<span style="color:var(--text3);">' + (cerrado ? 'El ticket se cerró sin nota.' : 'Todavía no tiene notas.') + '</span>'}</div></div>` +
       (d.fotos.length ? '<div class="cz-fotos">' + d.fotos.map((u) =>
-        `<img src="${esc(st.ctx.proxy + u)}" loading="lazy" alt="Foto del ticket" onerror="this.remove()"/>`).join('') + '</div>' : '');
+        `<img src="${esc(st.proxy + u)}" loading="lazy" alt="Foto del ticket" onerror="this.remove()"/>`).join('') + '</div>' : '');
+  }
+
+  /* ── Buscador por número ───────────────────────────────────── */
+  async function buscarNumero() {
+    const num = $('cz-bnum').value.replace(/\D/g, '');
+    const out = $('cz-bres');
+    if (!num) { out.innerHTML = '<div class="cz-msg">Escribí el número del ticket.</div>'; return; }
+    out.innerHTML = '<div class="cz-msg"><i class="ti ti-loader-2 cz-spin"></i>Buscando #' + num + '…</div>';
+    try {
+      const [r, m] = await Promise.all([fetch(st.proxy + '/api/buscar-ticket?numero=' + num), cargarNombres()]);
+      if (r.status === 404) { out.innerHTML = '<div class="cz-msg"><i class="ti ti-file-unknown"></i>No existe el ticket #' + num + '.</div>'; return; }
+      if (!r.ok) throw new Error('HTTP ' + r.status);
+      const d = await r.json();
+      enriquecer([d.ticket], m);
+      st.detalles.set(d.ticket.id, d.detalle);
+      out.innerHTML = '';
+      abrirDetalle(d.ticket);
+    } catch (e) {
+      out.innerHTML = '<div class="cz-msg"><i class="ti ti-wifi-off"></i>No se pudo buscar (' + esc(e.message) + '). Probá de nuevo.</div>';
+    }
   }
 
   /* ── Entrada pública ───────────────────────────────────────── */
@@ -331,11 +373,19 @@
         return;
       }
       montar();
+      st.proxy = ctx.proxy;
       const cambio = !st.ctx || st.ctx.sector_id !== ctx.sector_id || st.ctx.owner_id !== ctx.owner_id;
       st.ctx = ctx;
       if (cambio) { st.q = ''; $('cz-q').value = ''; }
       mostrar('s-cerr');
       cargar(false);
+    },
+    buscar(ctx) {
+      montar();
+      st.proxy = (ctx && ctx.proxy) || st.proxy;
+      $('cz-bres').innerHTML = '';
+      mostrar('s-buscar');
+      setTimeout(() => { $('cz-bnum').value = ''; $('cz-bnum').focus(); }, 50);
     }
   };
 })();

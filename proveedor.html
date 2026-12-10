@@ -157,6 +157,7 @@ textarea{resize:vertical;}
         </div>
         <div style="display:flex;gap:8px;align-items:center;">
           <button onclick="Cerrados.abrir({proxy:PROXY,owner_id:MI_ID,titulo:MI_NOMBRE})" style="display:flex;align-items:center;gap:5px;background:var(--surface);border:0.5px solid var(--border);border-radius:20px;padding:7px 12px;font:inherit;font-size:12px;font-weight:600;color:var(--text);cursor:pointer;"><i class="ti ti-circle-check" style="color:var(--green);font-size:15px;"></i>Cerrados</button>
+          <button class="back" onclick="Cerrados.buscar({proxy:PROXY})" title="Buscar ticket por número" aria-label="Buscar ticket"><i class="ti ti-search"></i></button>
           <button class="back" onclick="refrescar(true)" title="Actualizar"><i class="ti ti-refresh" id="ic-refresh"></i></button>
         </div>
       </div>
@@ -289,7 +290,7 @@ textarea{resize:vertical;}
    - No se muestra el mail del solicitante (dato interno).
    ═══════════════════════════════════════════════════════════ */
 
-const APP_BUILD   = 'PROV-v16';
+const APP_BUILD   = 'PROV-v17';
 const CFG_KEY     = 'gored_proveedor_cfg';
 const CACHE_KEY   = 'gored_proveedor_tickets';
 const CACHE_TTL   = 5 * 60 * 1000;
@@ -1020,6 +1021,6 @@ async function actualizarApp(){
 <script src="./jsqr.min.js?v=5"></script>
 <script>window.PREV_ROL = 'proveedor';</script>
 <script src="./preventivo-ui.js?v=18"></script>
-<script src="./cerrados-ui.js?v=1"></script>
+<script src="./cerrados-ui.js?v=2"></script>
 </body>
 </html>
