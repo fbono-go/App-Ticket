@@ -257,9 +257,11 @@ textarea{resize:vertical;}
         <button class="bs" style="margin-bottom:12px;" onclick="compartir()"><i class="ti ti-brand-whatsapp" style="margin-right:6px;color:#25D366;"></i>Compartir por WhatsApp</button>
 
         <div class="dcard" style="padding:12px 14px;">
-          <div class="clbl">Nota de cierre (opcional)</div>
-          <textarea id="det-nota" rows="2" placeholder="Qué se hizo / con qué se resolvió"></textarea>
-          <div class="hint">Queda registrada en el ticket como nota interna.</div>
+          <div class="clbl">Comentario / nota (opcional)</div>
+          <textarea id="det-nota" rows="2" placeholder="Qué se hizo, qué falta, con qué se resolvió…"></textarea>
+          <div id="det-com-fotos"></div>
+          <div class="hint">Podés enviarlo ahora sin cerrar el ticket, o se guarda solo al marcarlo como resuelto.</div>
+          <button class="bs" id="btn-comentar" style="margin-top:10px;" onclick="enviarComentario()"><i class="ti ti-message-plus" style="margin-right:6px;"></i>Enviar comentario</button>
         </div>
 
         <button class="bp ok" id="btn-cerrar" onclick="cerrarTicket()"><i class="ti ti-check" style="margin-right:6px;"></i>Marcar como resuelto</button>
@@ -426,7 +428,7 @@ textarea{resize:vertical;}
    No se agregó ni se modificó nada en server.js.
    ═══════════════════════════════════════════════════════════ */
 
-const APP_BUILD   = 'OF-v21';
+const APP_BUILD   = 'OF-v22';
 const CFG_KEY     = 'gored_oficial_cfg';
 const CACHE_KEY   = 'gored_oficial_tickets';
 const CACHE_TTL   = 5 * 60 * 1000;    // pintado instantáneo desde caché
@@ -952,6 +954,7 @@ function abrirDetalle(t){
   $('det-desc').textContent    = t.descripcion || 'Sin descripción cargada.';
 
   $('det-nota').value = '';
+  ComentarioUI.limpiar();
   $('det-error').style.display = 'none';
   const btn = $('btn-cerrar');
   btn.disabled = false;
@@ -962,24 +965,15 @@ function abrirDetalle(t){
   cargarFotos(t);          // no bloquea el pintado del detalle
 }
 
-/* Fotos: 1 sola request al artículo original, cacheada por ticket. */
+/* Fotos de todos los artículos (original + comentarios), cacheadas por ticket. */
 async function cargarFotos(t){
   if(fotosCache.has(t.id)){ pintarFotos(fotosCache.get(t.id), t.id); return; }
-  if(!Array.isArray(t.article_ids) || !t.article_ids.length) return;
-  const artId = Math.min.apply(null, t.article_ids);
   try{
-    const a = await apiGet('/ticket_articles/' + artId);
-    const atts = (a && Array.isArray(a.attachments)) ? a.attachments : [];
-    const urls = atts.filter(at=>{
-      const ct = (at.preferences && (at.preferences['Content-Type'] || at.preferences['Mime-Type'])) || '';
-      const esImg = /^image\//i.test(ct) || /\.(jpe?g|png|webp|gif|heic)$/i.test(at.filename || '');
-      const size  = parseInt(at.size || 0, 10);
-      return esImg && (!size || size > 4000);   // descarta logos/firmas embebidas
-    }).map(at => PROXY + '/api/adjunto/' + t.id + '/' + artId + '/' + at.id);
+    const urls = await ComentarioUI.fotosDelTicket(t, apiGet, PROXY);
     fotosCache.set(t.id, urls);
-    if(ticketActivo && ticketActivo.id === t.id) pintarFotos(urls, t.id);
+    pintarFotos(urls, t.id);
   }catch(e){
-    console.warn('fotos', e.message);   // sin token o sin permisos: se omite en silencio
+    console.warn('fotos', e.message);
   }
 }
 function pintarFotos(urls, ticketId){
@@ -1024,13 +1018,10 @@ async function cerrarTicket(){
   const nota = ($('det-nota').value || '').trim();
   showOverlay('Cerrando ticket…');
 
-  // La nota va primero, pero nunca bloquea el cierre.
-  if(nota){
-    try{
-      await apiPost('/ticket_articles', {
-        ticket_id: t.id, body: nota, type: 'note', internal: true, content_type: 'text/plain'
-      });
-    }catch(e){ console.warn('nota', e.message); }
+  // La nota (con sus fotos) va primero, pero nunca bloquea el cierre.
+  if(nota || ComentarioUI.cantidad()){
+    try{ await postComentario(t, nota); }
+    catch(e){ console.warn('nota', e.message); }
   }
 
   try{
@@ -1049,6 +1040,55 @@ async function cerrarTicket(){
       ? 'El token no tiene permiso para cerrar este ticket. Pedíselo de nuevo a tu referente.'
       : 'No se pudo cerrar el ticket (' + e.message + '). Probá de nuevo.';
     err.style.display = 'block';
+  }
+}
+
+/* ── Comentario con fotos, sin cerrar el ticket ──────────── */
+async function postComentario(t, nota){
+  const fotos = ComentarioUI.adjuntos();
+  const art = await apiPost('/ticket_articles', {
+    ticket_id: t.id, body: nota || '(foto adjunta)', type: 'note', internal: true,
+    content_type: 'text/plain', attachments: fotos
+  });
+  if(art && art.id && Array.isArray(t.article_ids)) t.article_ids.push(art.id);
+  fotosCache.delete(t.id);
+  return fotos.length;
+}
+async function enviarComentario(){
+  const t = ticketActivo;
+  if(!t) return;
+  const err = $('det-error');
+  err.style.display = 'none';
+  const nota = ($('det-nota').value || '').trim();
+  if(!nota && !ComentarioUI.cantidad()){
+    err.textContent = 'Escribí un comentario o agregá al menos una foto.';
+    err.style.display = 'block';
+    return;
+  }
+  if(!TOKEN){
+    err.textContent = 'Necesitás cargar tu token en Config para comentar tickets.';
+    err.style.display = 'block';
+    return;
+  }
+  const btn = $('btn-comentar');
+  btn.disabled = true;
+  showOverlay('Enviando comentario…');
+  try{
+    const n = await postComentario(t, nota);
+    $('det-nota').value = '';
+    ComentarioUI.limpiar();
+    setCache();
+    hideOverlay();
+    toast('Comentario enviado' + (n ? ' con ' + n + (n > 1 ? ' fotos' : ' foto') : ''));
+    cargarFotos(t);
+  }catch(e){
+    hideOverlay();
+    err.textContent = e.message === 'HTTP 401' || e.message === 'HTTP 403'
+      ? 'El token no tiene permiso sobre este ticket. Pedíselo de nuevo a tu referente.'
+      : 'No se pudo enviar el comentario (' + e.message + '). Probá de nuevo.';
+    err.style.display = 'block';
+  }finally{
+    btn.disabled = false;
   }
 }
 
@@ -1742,5 +1782,7 @@ function renderUltimos(lista){
 <script>window.PREV_ROL = 'oficial';</script>
 <script src="./preventivo-ui.js?v=18"></script>
 <script src="./cerrados-ui.js?v=2"></script>
+<script src="./comentario-ui.js?v=1"></script>
+<script>ComentarioUI.montar('det-com-fotos');</script>
 </body>
 </html>

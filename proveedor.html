@@ -213,7 +213,9 @@ textarea{resize:vertical;}
         <div class="dcard" style="padding:12px 14px;">
           <div class="clbl">Qué se hizo <span style="color:var(--red);">*</span></div>
           <textarea id="det-nota" rows="3" placeholder="Detallá el trabajo realizado, repuestos usados, si quedó algo pendiente…"></textarea>
-          <div class="hint">Obligatorio para cerrar. Queda registrado en el ticket para el referente.</div>
+          <div id="det-com-fotos"></div>
+          <div class="hint">Obligatorio para cerrar. Queda registrado en el ticket para el referente. También podés mandar avances con fotos sin cerrar el trabajo.</div>
+          <button class="bs" id="btn-comentar" style="margin-top:10px;" onclick="enviarComentario()"><i class="ti ti-message-plus" style="margin-right:6px;"></i>Enviar avance (sin cerrar)</button>
         </div>
 
         <button class="bp ok" id="btn-cerrar" onclick="cerrarTicket()"><i class="ti ti-check" style="margin-right:6px;"></i>Trabajo terminado</button>
@@ -290,7 +292,7 @@ textarea{resize:vertical;}
    - No se muestra el mail del solicitante (dato interno).
    ═══════════════════════════════════════════════════════════ */
 
-const APP_BUILD   = 'PROV-v17';
+const APP_BUILD   = 'PROV-v18';
 const CFG_KEY     = 'gored_proveedor_cfg';
 const CACHE_KEY   = 'gored_proveedor_tickets';
 const CACHE_TTL   = 5 * 60 * 1000;
@@ -720,6 +722,7 @@ function abrirDetalle(t){
   $('det-desc').textContent    = t.descripcion || 'Sin descripción cargada.';
 
   $('det-nota').value = '';
+  ComentarioUI.limpiar();
   $('det-error').style.display = 'none';
   const btnC = $('btn-cerrar');
   btnC.disabled = false;
@@ -740,21 +743,13 @@ function pintarCabecera(t){
   $('btn-tomar').style.display = t.state_id === 2 ? 'none' : '';
 }
 
+/* Fotos de todos los artículos (original + avances), cacheadas por ticket. */
 async function cargarFotos(t){
   if(fotosCache.has(t.id)){ pintarFotos(fotosCache.get(t.id), t.id); return; }
-  if(!Array.isArray(t.article_ids) || !t.article_ids.length) return;
-  const artId = Math.min.apply(null, t.article_ids);
   try{
-    const a = await apiGet('/ticket_articles/' + artId);
-    const atts = (a && Array.isArray(a.attachments)) ? a.attachments : [];
-    const urls = atts.filter(at=>{
-      const ct = (at.preferences && (at.preferences['Content-Type'] || at.preferences['Mime-Type'])) || '';
-      const esImg = /^image\//i.test(ct) || /\.(jpe?g|png|webp|gif|heic)$/i.test(at.filename || '');
-      const size  = parseInt(at.size || 0, 10);
-      return esImg && (!size || size > 4000);
-    }).map(at => PROXY + '/api/adjunto/' + t.id + '/' + artId + '/' + at.id);
+    const urls = await ComentarioUI.fotosDelTicket(t, apiGet, PROXY);
     fotosCache.set(t.id, urls);
-    if(ticketActivo && ticketActivo.id === t.id) pintarFotos(urls, t.id);
+    pintarFotos(urls, t.id);
   }catch(e){
     console.warn('fotos', e.message);
   }
@@ -855,6 +850,50 @@ async function tomarTrabajo(){
   }
 }
 
+/* ── Avance con fotos, sin cerrar el trabajo ─────────────── */
+async function postComentario(t, nota){
+  const fotos = ComentarioUI.adjuntos();
+  const art = await apiPost('/ticket_articles', {
+    ticket_id: t.id,
+    body: '[' + MI_NOMBRE + '] ' + (nota || '(foto adjunta)'),
+    type: 'note', internal: true, content_type: 'text/plain', attachments: fotos
+  });
+  if(art && art.id && Array.isArray(t.article_ids)) t.article_ids.push(art.id);
+  fotosCache.delete(t.id);
+  return fotos.length;
+}
+async function enviarComentario(){
+  const t = ticketActivo;
+  if(!t) return;
+  const err = $('det-error');
+  err.style.display = 'none';
+  const nota = ($('det-nota').value || '').trim();
+  if(!nota && !ComentarioUI.cantidad()){
+    err.textContent = 'Escribí el avance o agregá al menos una foto.';
+    err.style.display = 'block';
+    return;
+  }
+  if(faltaToken()) return;
+  const btn = $('btn-comentar');
+  btn.disabled = true;
+  showOverlay('Enviando avance…');
+  try{
+    const n = await postComentario(t, nota);
+    $('det-nota').value = '';
+    ComentarioUI.limpiar();
+    setCache();
+    hideOverlay();
+    toast('Avance enviado' + (n ? ' con ' + n + (n > 1 ? ' fotos' : ' foto') : ''));
+    cargarFotos(t);
+  }catch(e){
+    hideOverlay();
+    err.textContent = msgError(e);
+    err.style.display = 'block';
+  }finally{
+    btn.disabled = false;
+  }
+}
+
 async function cerrarTicket(){
   const t = ticketActivo;
   if(!t) return;
@@ -875,13 +914,9 @@ async function cerrarTicket(){
   btn.disabled = true;
   showOverlay('Cerrando trabajo…');
 
-  // La nota es el registro de lo hecho: si no entra, no se cierra.
+  // La nota (con sus fotos) es el registro de lo hecho: si no entra, no se cierra.
   try{
-    await apiPost('/ticket_articles', {
-      ticket_id: t.id,
-      body: '[' + MI_NOMBRE + '] ' + nota,
-      type: 'note', internal: true, content_type: 'text/plain'
-    });
+    await postComentario(t, nota);
   }catch(e){
     hideOverlay();
     btn.disabled = false;
@@ -1022,5 +1057,7 @@ async function actualizarApp(){
 <script>window.PREV_ROL = 'proveedor';</script>
 <script src="./preventivo-ui.js?v=18"></script>
 <script src="./cerrados-ui.js?v=2"></script>
+<script src="./comentario-ui.js?v=1"></script>
+<script>ComentarioUI.montar('det-com-fotos');</script>
 </body>
 </html>
