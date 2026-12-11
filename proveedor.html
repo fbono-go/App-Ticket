@@ -292,7 +292,7 @@ textarea{resize:vertical;}
    - No se muestra el mail del solicitante (dato interno).
    ═══════════════════════════════════════════════════════════ */
 
-const APP_BUILD   = 'PROV-v18';
+const APP_BUILD   = 'PROV-v19';
 const CFG_KEY     = 'gored_proveedor_cfg';
 const CACHE_KEY   = 'gored_proveedor_tickets';
 const CACHE_TTL   = 5 * 60 * 1000;
@@ -816,10 +816,12 @@ function faltaToken(){
   err.style.display = 'block';
   return true;
 }
-function msgError(e){
-  return (e.message === 'HTTP 401' || e.message === 'HTTP 403')
-    ? 'El token no tiene permiso sobre este ticket. Pedí uno nuevo a Grupo Oroño.'
-    : 'No se pudo actualizar (' + e.message + '). Probá de nuevo.';
+function msgError(e, generico){
+  if(e.message === 'HTTP 401')
+    return 'Tu token no es válido o venció. Pedí uno nuevo a Grupo Oroño y cargalo en Config.';
+  if(e.message === 'HTTP 403')
+    return 'Tu usuario no tiene permiso sobre este trabajo. Avisale a Grupo Oroño el número de ticket.';
+  return (generico || 'No se pudo actualizar') + ' (' + e.message + '). Probá de nuevo.';
 }
 
 async function tomarTrabajo(){
@@ -920,7 +922,7 @@ async function cerrarTicket(){
   }catch(e){
     hideOverlay();
     btn.disabled = false;
-    err.textContent = 'No se pudo guardar el detalle del trabajo (' + e.message + '). El ticket queda abierto.';
+    err.textContent = msgError(e, 'No se pudo guardar el detalle del trabajo') + ' El trabajo queda abierto.';
     err.style.display = 'block';
     return;
   }

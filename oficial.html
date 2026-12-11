@@ -428,7 +428,7 @@ textarea{resize:vertical;}
    No se agregó ni se modificó nada en server.js.
    ═══════════════════════════════════════════════════════════ */
 
-const APP_BUILD   = 'OF-v22';
+const APP_BUILD   = 'OF-v23';
 const CFG_KEY     = 'gored_oficial_cfg';
 const CACHE_KEY   = 'gored_oficial_tickets';
 const CACHE_TTL   = 5 * 60 * 1000;    // pintado instantáneo desde caché
@@ -999,6 +999,22 @@ function cerrarLightbox(){
   $('lightbox-img').src = '';
 }
 
+/* ── Mensajes de error de Zammad ─────────────────────────────
+   401 = token inválido o vencido (falla con cualquier ticket).
+   403 = el usuario no tiene permiso de cambio en el grupo (sector) del ticket:
+   la lista llega con el token del server, así que puede ver tickets que no puede tocar. */
+function msgError(e, t, accion, generico){
+  if(e.message === 'HTTP 401')
+    return 'Tu token no es válido o venció. Pedile uno nuevo a tu referente y cargalo en Config.';
+  if(e.message === 'HTTP 403'){
+    const sec = t && SECTORES.find(x => x.sector_id === Number(t.sector));
+    return 'Tu usuario no tiene permiso para ' + accion + ' tickets ' +
+      (sec ? 'del sector ' + sec.letra : 'de este sector') +
+      '. Pedile a tu referente que te dé acceso a ese grupo en Zammad.';
+  }
+  return generico + ' (' + e.message + '). Probá de nuevo.';
+}
+
 /* ── Cierre del ticket ───────────────────────────────────── */
 async function cerrarTicket(){
   const t = ticketActivo;
@@ -1018,10 +1034,21 @@ async function cerrarTicket(){
   const nota = ($('det-nota').value || '').trim();
   showOverlay('Cerrando ticket…');
 
-  // La nota (con sus fotos) va primero, pero nunca bloquea el cierre.
-  if(nota || ComentarioUI.cantidad()){
+  // La nota (con sus fotos) va primero. Si no entra, no se cierra: antes el
+  // error se tragaba y el oficial perdía la nota y las fotos sin enterarse.
+  const conNota = !!(nota || ComentarioUI.cantidad());
+  if(conNota){
     try{ await postComentario(t, nota); }
-    catch(e){ console.warn('nota', e.message); }
+    catch(e){
+      hideOverlay();
+      btn.disabled = false;
+      err.textContent = msgError(e, t, 'comentar', 'No se pudo guardar la nota') +
+        ' El ticket queda abierto y la nota sigue acá.';
+      err.style.display = 'block';
+      return;
+    }
+    $('det-nota').value = '';
+    ComentarioUI.limpiar();
   }
 
   try{
@@ -1036,9 +1063,8 @@ async function cerrarTicket(){
   }catch(e){
     hideOverlay();
     btn.disabled = false;
-    err.textContent = e.message === 'HTTP 401' || e.message === 'HTTP 403'
-      ? 'El token no tiene permiso para cerrar este ticket. Pedíselo de nuevo a tu referente.'
-      : 'No se pudo cerrar el ticket (' + e.message + '). Probá de nuevo.';
+    err.textContent = msgError(e, t, 'cerrar', 'No se pudo cerrar el ticket') +
+      (conNota ? ' La nota ya quedó guardada.' : '');
     err.style.display = 'block';
   }
 }
@@ -1083,9 +1109,7 @@ async function enviarComentario(){
     cargarFotos(t);
   }catch(e){
     hideOverlay();
-    err.textContent = e.message === 'HTTP 401' || e.message === 'HTTP 403'
-      ? 'El token no tiene permiso sobre este ticket. Pedíselo de nuevo a tu referente.'
-      : 'No se pudo enviar el comentario (' + e.message + '). Probá de nuevo.';
+    err.textContent = msgError(e, t, 'comentar', 'No se pudo enviar el comentario');
     err.style.display = 'block';
   }finally{
     btn.disabled = false;
@@ -1214,9 +1238,7 @@ async function confirmarReasignar(){
   }catch(e){
     hideOverlay();
     btn.disabled = false;
-    err.textContent = e.message === 'HTTP 401' || e.message === 'HTTP 403'
-      ? 'El token no tiene permiso para reasignar este ticket. Pedíselo de nuevo a tu referente.'
-      : 'No se pudo reasignar (' + e.message + '). Probá de nuevo.';
+    err.textContent = msgError(e, t, 'reasignar', 'No se pudo reasignar');
     err.style.display = 'block';
   }
 }
