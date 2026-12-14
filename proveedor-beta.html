@@ -164,21 +164,34 @@ textarea{resize:vertical;}
   .screen{padding-left:12px;padding-right:12px;}
   .pt{font-size:26px;}
   .frow{flex-wrap:wrap;}
-  /* Lista como filas de tabla */
-  .tklist{max-width:1200px;}
-  .tk{display:grid;grid-template-columns:minmax(0,1.6fr) minmax(0,1fr) 190px;gap:16px;align-items:center;
-    margin-bottom:6px;padding:12px 16px;}
-  .tk:hover{border-color:rgba(15,110,86,0.45);}
-  .tk:active{transform:none;}
-  .tk-top,.tk-loc{margin-bottom:0;}
-  .tk-bot{justify-content:flex-end;}
+  /* Lista de trabajos como tabla */
+  .esc-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:0 16px 14px;}
+  .esc-st{text-align:left;border:1.5px solid var(--border);background:var(--surface);border-radius:12px;
+    padding:12px 16px;font-family:inherit;cursor:pointer;color:var(--text);}
+  .esc-st span{display:block;font-size:12px;font-weight:600;color:var(--text2);}
+  .esc-st b{display:block;font-size:26px;font-weight:700;line-height:1.2;}
+  .esc-st.proc{background:var(--agua-bg);border-color:var(--agua-border);} .esc-st.proc span,.esc-st.proc b{color:var(--agua);}
+  .esc-st.venc{background:var(--red-bg);border-color:rgba(163,45,45,0.3);} .esc-st.venc span,.esc-st.venc b{color:var(--red);}
+  .esc-st.on{box-shadow:0 0 0 2px var(--teal);}
+  .tkt-w{background:var(--surface);border:0.5px solid var(--border);border-radius:var(--r);overflow-x:auto;}
+  .tkt{width:100%;border-collapse:collapse;font-size:13px;}
+  .tkt th{text-align:left;font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.05em;
+    padding:10px 12px;background:#fafafa;border-bottom:0.5px solid var(--border);white-space:nowrap;}
+  .tkt td{padding:9px 12px;border-bottom:0.5px solid rgba(0,0,0,0.07);vertical-align:middle;}
+  .tkt tbody tr{cursor:pointer;}
+  .tkt tbody tr:last-child td{border-bottom:none;}
+  .tkt tbody tr:hover td{background:#f7faf9;}
+  .tkt tr.sel td{background:var(--teal-bg);}
+  .tkt .c-num{font-weight:700;color:var(--text2);white-space:nowrap;}
+  .tkt .c-tit{font-weight:600;font-size:14px;}
+  .tkt .c-sub{font-size:12px;color:var(--text2);margin-top:2px;}
+  .tkt .c-plazo{white-space:nowrap;font-weight:600;}
+  .tkt .c-plazo.venc{color:var(--red);}
+  .screens:has(#s-detalle.active) .tkt .c-inst,.screens:has(#s-detalle.active) .tkt .c-est{display:none;}
+  .screens:has(#s-detalle.active) .tkt .c-tit{font-size:13px;}
   /* Detalle al costado de la lista */
-  #s-detalle{left:auto;width:460px;border-left:0.5px solid var(--border);background:var(--surface);}
-  .screens:has(#s-detalle.active) #s-espera{display:block;right:460px;}
-  .screens:has(#s-detalle.active) .tk{grid-template-columns:minmax(0,1.6fr) 170px;}
-  .screens:has(#s-detalle.active) .tk-loc{grid-column:1;grid-row:2;}
-  .screens:has(#s-detalle.active) .tk-bot{grid-column:2;grid-row:1 / span 2;flex-direction:column;align-items:flex-end;}
-  .screens:has(#s-detalle.active) .tk.sel{border-color:var(--teal);box-shadow:0 0 0 1.5px var(--teal);}
+  #s-detalle{left:auto;width:420px;border-left:0.5px solid var(--border);background:var(--surface);}
+  .screens:has(#s-detalle.active) #s-espera{display:block;right:420px;}
   .csec{max-width:600px;}
   .toast{left:auto;right:24px;bottom:24px;width:380px;}
 }
@@ -203,6 +216,7 @@ textarea{resize:vertical;}
           <button class="back" onclick="refrescar(true)" title="Actualizar"><i class="ti ti-refresh" id="ic-refresh"></i></button>
         </div>
       </div>
+      <div class="esc-stats" id="espera-stats" style="display:none;"></div>
       <div class="frow" id="filtros">
         <button class="fbtn active" data-f="todos" onclick="setFiltro(this)">Todos</button>
         <button class="fbtn" data-f="nuevos" onclick="setFiltro(this)">Sin empezar</button>
@@ -692,6 +706,7 @@ function renderLista(errorMsg){
   if(!MI_ID){
     sub.textContent = 'Sin configurar';
     $('sb-emp').textContent = 'Sin configurar';
+    statsEscritorio();
     warn.innerHTML = '<div class="warn">Entrá a <b>Config</b> y elegí tu empresa para ver tus trabajos.</div>';
     cont.innerHTML = '<div class="empty"><i class="ti ti-building-store"></i>Todavía no elegiste tu empresa.</div>';
     return;
@@ -699,6 +714,7 @@ function renderLista(errorMsg){
   if(errorMsg) warn.innerHTML = '<div class="warn">' + esc(errorMsg) + '</div>';
 
   $('sb-emp').textContent = MI_NOMBRE;
+  statsEscritorio();
   const lista = ticketsFiltrados();
   const venc  = misTickets.filter(esVencido).length;
   sub.textContent = MI_NOMBRE + ' · ' + misTickets.length +
@@ -709,6 +725,8 @@ function renderLista(errorMsg){
       (misTickets.length ? 'Ningún trabajo con este filtro.' : '¡No tenés trabajos pendientes!') + '</div>';
     return;
   }
+
+  if(ESCRITORIO()){ tablaEscritorio(cont, lista); return; }
 
   const grupos = {};
   lista.forEach(t=>{
@@ -751,6 +769,50 @@ function renderLista(errorMsg){
   cont.appendChild(frag);
 }
 
+/* ── Versión computadora: resumen y tabla ─────────────────── */
+function ESCRITORIO(){ return window.matchMedia('(min-width:1000px)').matches; }
+
+function statsEscritorio(){
+  const st = $('espera-stats');
+  if(!ESCRITORIO() || !MI_ID){ st.style.display = 'none'; return; }
+  const n = {
+    todos: misTickets.length,
+    nuevos: misTickets.filter(t=>t.state_id !== 2).length,
+    proceso: misTickets.filter(t=>t.state_id === 2).length,
+    vencidos: misTickets.filter(esVencido).length
+  };
+  st.innerHTML = [['todos','Asignados',''],['nuevos','Sin empezar',''],['proceso','En proceso','proc'],['vencidos','Vencidos','venc']]
+    .map(([k,l,c])=>'<button class="esc-st '+c+(filtroActivo===k?' on':'')+'" data-f="'+k+'"><span>'+l+'</span><b>'+n[k]+'</b></button>').join('');
+  st.querySelectorAll('.esc-st').forEach(b=>{
+    b.onclick = ()=>setFiltro(document.querySelector('#filtros .fbtn[data-f="'+b.dataset.f+'"]'));
+  });
+  st.style.display = '';
+}
+
+function tablaEscritorio(cont, lista){
+  const filas = lista.map(t=>{
+    const {label, cls} = prioInfo(t.priority_id);
+    const v = esVencido(t), proc = t.state_id === 2;
+    const loc = ubicacion(t);
+    const plazo = v ? 'Venció ' + fmtFecha(t.escalation_at) : (t.escalation_at ? fmtFecha(t.escalation_at) : '—');
+    return '<tr data-id="'+t.id+'"'+(ticketActivo && ticketActivo.id === t.id ? ' class="sel"' : '')+'>' +
+      '<td class="c-num">#'+esc(t.number || t.id)+'</td>' +
+      '<td><div class="c-tit">'+esc(t.title || 'Sin título')+'</div>' +
+        (loc ? '<div class="c-sub">'+esc(loc)+'</div>' : '')+'</td>' +
+      '<td class="c-inst">'+esc(nombreInst(t))+'</td>' +
+      '<td><span class="badge '+cls+'">'+label+'</span></td>' +
+      '<td class="c-est">'+(proc ? '<span class="badge b-proceso">En proceso</span>' : '<span class="badge b-baja">Sin empezar</span>')+'</td>' +
+      '<td class="c-plazo'+(v ? ' venc' : '')+'">'+esc(plazo)+'</td></tr>';
+  }).join('');
+  cont.innerHTML = '<div class="tkt-w"><table class="tkt"><thead><tr>' +
+    '<th style="width:9%">N°</th><th>Trabajo</th><th class="c-inst">Institución</th>' +
+    '<th>Prioridad</th><th class="c-est">Estado</th><th>Plazo</th></tr></thead><tbody>'+filas+'</tbody></table></div>';
+  const porId = new Map(lista.map(t=>[String(t.id), t]));
+  cont.querySelectorAll('tbody tr').forEach(tr=>{ tr.onclick = ()=>abrirDetalle(porId.get(tr.dataset.id)); });
+}
+
+window.matchMedia('(min-width:1000px)').addEventListener('change', ()=>renderLista());
+
 /* ── Detalle ─────────────────────────────────────────────── */
 function abrirDetalle(t){
   ticketActivo = t;
@@ -780,7 +842,7 @@ function abrirDetalle(t){
   btnC.innerHTML = '<i class="ti ti-check" style="margin-right:6px;"></i>Trabajo terminado';
 
   $('det-fotos').innerHTML = '';
-  document.querySelectorAll('#espera-list .tk').forEach(x=>x.classList.toggle('sel', x.dataset.id == t.id));
+  document.querySelectorAll('#espera-list .tk, #espera-list tbody tr').forEach(x=>x.classList.toggle('sel', x.dataset.id == t.id));
   if($('s-detalle').classList.contains('active')) _show('s-detalle');
   else goTo('s-detalle');
   cargarFotos(t);
@@ -1110,7 +1172,7 @@ async function actualizarApp(){
      No modifica nada del código de arriba. -->
 <script src="./jsqr.min.js?v=5"></script>
 <script>window.PREV_ROL = 'proveedor';</script>
-<script src="./preventivo-ui.js?v=18"></script>
+<script src="./preventivo-ui-beta.js?v=1"></script>
 <script src="./cerrados-ui.js?v=2"></script>
 <script src="./comentario-ui.js?v=1"></script>
 <script>ComentarioUI.montar('det-com-fotos');</script>
