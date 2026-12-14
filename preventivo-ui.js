@@ -923,11 +923,7 @@
       // `atencion` trae lo vencido, lo que no tiene fecha y lo que vence dentro
       // del horizonte (30 días). Lo que falta más viene solo contado
       // (verde_sin_detalle, en totales y en cada zona).
-      const lista = (r.atencion || []).map((e) => Object.assign({}, e, {
-        _est: estadoEquipo(e),
-        _lugar: e.lugar || nombreLugar(instId, e.lugar_id) || 'Sin lugar',
-        _piso: e.piso || 'Sin piso',
-      })).sort(porPrioridad);
+      const lista = (r.atencion || []).map((e) => prepVenc(e, instId)).sort(porPrioridad);
 
       // verde fuera del horizonte por lugar, para que el contador "Al día" respete el filtro
       const verdeLugar = {};
@@ -956,7 +952,8 @@
 
       if (VENC && VENC.instId !== instId) { filtroLugar = ''; filtroEst = ''; }
       if (filtroLugar && !lugares.some((l) => l.nombre === filtroLugar)) filtroLugar = '';
-      VENC = { r, lista, lugares, instId };
+      VENC = { r, lista, lugares, instId, alDia: null };
+      if (filtroEst === 'verde') cargarAlDia();
       TAREAS.prev = lista.filter((e) => e._est !== 'verde').length;
       pintarBadge();
       pintarVencimientos();
@@ -965,6 +962,33 @@
         navigator.onLine ? '' : ' (sin conexión)'}. Podés escanear igual.</div>`;
     }
   }
+
+  function prepVenc(e, instId) {
+    return Object.assign({}, e, {
+      _est: estadoEquipo(e),
+      _lugar: e.lugar || nombreLugar(instId, e.lugar_id) || 'Sin lugar',
+      _piso: e.piso || 'Sin piso',
+    });
+  }
+
+  /** Los al día que vencen después de 30 días no vienen en la carga de inicio:
+   *  se piden recién cuando se toca «Al día». */
+  async function cargarAlDia() {
+    const v = VENC;
+    if (!v || v.alDia) return;
+    v.alDia = 'cargando';
+    try {
+      const r = await api('/semaforo?institucion=' + encodeURIComponent(v.instId) +
+                          '&responsable=' + encodeURIComponent(FILTRO()) + '&al_dia=1');
+      v.alDia = (r.al_dia || []).map((e) => prepVenc(e, v.instId)).sort(porPrioridad);
+    } catch (e) {
+      v.alDia = null;
+      aviso('No se pudo cargar la lista de equipos al día');
+    }
+    if (VENC === v) pintarVencimientos();
+  }
+
+  const buscandoAlDia = () => filtroEst === 'verde' && VENC && VENC.alDia === 'cargando';
 
   /** Redibuja con los filtros actuales, sin volver a pedir datos. */
   function pintarVencimientos() {
@@ -998,7 +1022,10 @@
       ${filtroEst ? `<div class="prev-hint">Mostrando solo: ${esc(NOMBRE_EST[filtroEst])}.
         Tocá el número otra vez para ver todo.</div>` : ''}`;
 
-    const visibles = filtroEst ? enLugar.filter((e) => e._est === filtroEst) : enLugar;
+    // «Al día» muestra también los que vencen más adelante (vienen aparte)
+    const extra = filtroEst === 'verde' && Array.isArray(VENC.alDia)
+      ? VENC.alDia.filter((e) => !filtroLugar || e._lugar === filtroLugar) : [];
+    const visibles = (filtroEst ? enLugar.filter((e) => e._est === filtroEst) : enLugar).concat(extra);
     if (ESCRITORIO()) {
       c.innerHTML = vencEscritorio(chipsLugar, cuenta, visibles);
       if (window.FiltroTabla) FiltroTabla.activar(c.querySelector('.prev-tabla'), 'prev-venc');
@@ -1006,7 +1033,7 @@
     }
     if (!visibles.length) {
       c.innerHTML = chipsLugar + contadores + `<div class="prev-card prev-ok"><b>${
-        filtroEst ? 'Nada en esta situación' : 'Todo al día'}</b>
+        buscandoAlDia() ? 'Buscando los equipos al día…' : filtroEst ? 'Nada en esta situación' : 'Todo al día'}</b>
         <p>${filtroEst ? 'Probá con otro filtro.' :
           'No hay equipos vencidos ni por vencer en los próximos 30 días.'}</p></div>`;
       return;
@@ -1015,7 +1042,8 @@
     const cuerpo = lugares
       .filter((l) => !filtroLugar || l.nombre === filtroLugar)
       .map((l) => {
-        const eqs = l.eqs.filter((e) => !filtroEst || e._est === filtroEst);
+        const eqs = l.eqs.filter((e) => !filtroEst || e._est === filtroEst)
+          .concat(extra.filter((e) => e._lugar === l.nombre));
         if (!eqs.length) return '';
         // pisos en orden de prioridad: el primero es el que tiene lo más urgente
         const pisos = new Map();
@@ -1043,7 +1071,7 @@
         <span>${t}</span><b>${cuenta[k]}</b></button>`).join('')}</div>`;
     if (!visibles.length) {
       return chipsLugar + tarjetas + `<div class="prev-card prev-ok"><b>${
-        filtroEst ? 'Nada en esta situación' : 'Todo al día'}</b></div>`;
+        buscandoAlDia() ? 'Buscando los equipos al día…' : filtroEst ? 'Nada en esta situación' : 'Todo al día'}</b></div>`;
     }
     const filas = visibles.map((e) => `
       <tr class="${e._est}">
@@ -1062,8 +1090,8 @@
         <thead><tr><th>Código</th><th>Equipo</th><th>Lugar</th><th>Piso</th>
           <th>Ubicación</th><th>Estado</th><th data-nofiltro></th></tr></thead>
         <tbody>${filas}</tbody></table></div>
-      <div class="prev-hint">Se listan los vencidos, los que no tienen fecha y los que vencen en los
-        próximos 30 días. Los que están más lejos se cuentan en «Al día».</div>`;
+      ${filtroEst === 'verde' ? '' : `<div class="prev-hint">Se listan los vencidos, los que no tienen
+        fecha y los que vencen en los próximos 30 días. Tocá «Al día» para ver todos los demás.</div>`}`;
   }
 
   /** Abre el checklist escribiendo el código de la etiqueta (computadora sin cámara). */
@@ -1076,7 +1104,7 @@
 
   const NOMBRE_EST_CORTO = { rojo: 'Vencido o sin fecha', amarillo: 'Vence en 7 días', verde: 'Al día' };
   const NOMBRE_EST = { rojo: 'vencidos o sin fecha', amarillo: 'vencen en 7 días o menos',
-    verde: 'al día que vencen en los próximos 30 días' };
+    verde: 'al día' };
 
   function tarjetaVenc(e) {
     return `
@@ -1100,6 +1128,7 @@
   }
   function filtrarEstado(k) {
     filtroEst = filtroEst === k ? '' : k;
+    if (filtroEst === 'verde') cargarAlDia();
     pintarVencimientos();
   }
 
