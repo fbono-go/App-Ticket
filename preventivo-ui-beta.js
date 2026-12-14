@@ -999,7 +999,11 @@
         Tocá el número otra vez para ver todo.</div>` : ''}`;
 
     const visibles = filtroEst ? enLugar.filter((e) => e._est === filtroEst) : enLugar;
-    if (ESCRITORIO()) { c.innerHTML = vencEscritorio(chipsLugar, cuenta, visibles); return; }
+    if (ESCRITORIO()) {
+      c.innerHTML = vencEscritorio(chipsLugar, cuenta, visibles);
+      if (window.FiltroTabla) FiltroTabla.activar(c.querySelector('.prev-tabla'), 'prev-venc');
+      return;
+    }
     if (!visibles.length) {
       c.innerHTML = chipsLugar + contadores + `<div class="prev-card prev-ok"><b>${
         filtroEst ? 'Nada en esta situación' : 'Todo al día'}</b>
@@ -1048,14 +1052,15 @@
         <td>${esc(e._lugar)}</td>
         <td>${esc(/^\d+$/.test(e._piso) ? 'Piso ' + e._piso : e._piso)}</td>
         <td class="prev-t-ubi">${esc(e.ubicacion_detalle || '—')}</td>
-        <td><span class="prev-t-est ${e._est}">${esc(textoVenc(e))}</span></td>
+        <td data-v="${esc(NOMBRE_EST_CORTO[e._est])}" data-s="${e.dias_restantes == null ? -99999 : e.dias_restantes}">
+          <span class="prev-t-est ${e._est}">${esc(textoVenc(e))}</span></td>
         <td class="prev-t-acc"><button class="prev-t-hist" onclick="PREV.verHistorial('${esc(e.equipo_id)}')">
           <i class="ti ti-history"></i> Historial</button></td>
       </tr>`).join('');
     return chipsLugar + tarjetas + `
       <div class="prev-tabla-w"><table class="prev-tabla">
         <thead><tr><th>Código</th><th>Equipo</th><th>Lugar</th><th>Piso</th>
-          <th>Ubicación</th><th>Estado</th><th></th></tr></thead>
+          <th>Ubicación</th><th>Estado</th><th data-nofiltro></th></tr></thead>
         <tbody>${filas}</tbody></table></div>
       <div class="prev-hint">Se listan los vencidos, los que no tienen fecha y los que vencen en los
         próximos 30 días. Los que están más lejos se cuentan en «Al día».</div>`;
@@ -1069,6 +1074,7 @@
     resolverCodigo(v);
   }
 
+  const NOMBRE_EST_CORTO = { rojo: 'Vencido o sin fecha', amarillo: 'Vence en 7 días', verde: 'Al día' };
   const NOMBRE_EST = { rojo: 'vencidos o sin fecha', amarillo: 'vencen en 7 días o menos',
     verde: 'al día que vencen en los próximos 30 días' };
 

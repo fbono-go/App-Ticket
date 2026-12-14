@@ -791,24 +791,26 @@ function statsEscritorio(){
 
 function tablaEscritorio(cont, lista){
   const filas = lista.map(t=>{
-    const {label, cls} = prioInfo(t.priority_id);
+    const {label, cls, peso} = prioInfo(t.priority_id);
     const v = esVencido(t), proc = t.state_id === 2;
     const loc = ubicacion(t);
     const plazo = v ? 'Venció ' + fmtFecha(t.escalation_at) : (t.escalation_at ? fmtFecha(t.escalation_at) : '—');
     return '<tr data-id="'+t.id+'"'+(ticketActivo && ticketActivo.id === t.id ? ' class="sel"' : '')+'>' +
-      '<td class="c-num">#'+esc(t.number || t.id)+'</td>' +
-      '<td><div class="c-tit">'+esc(t.title || 'Sin título')+'</div>' +
+      '<td class="c-num" data-s="'+esc(t.number || t.id)+'">#'+esc(t.number || t.id)+'</td>' +
+      '<td data-v="'+esc(t.title || 'Sin título')+'"><div class="c-tit">'+esc(t.title || 'Sin título')+'</div>' +
         (loc ? '<div class="c-sub">'+esc(loc)+'</div>' : '')+'</td>' +
       '<td class="c-inst">'+esc(nombreInst(t))+'</td>' +
-      '<td><span class="badge '+cls+'">'+label+'</span></td>' +
+      '<td data-s="'+peso+'"><span class="badge '+cls+'">'+label+'</span></td>' +
       '<td class="c-est">'+(proc ? '<span class="badge b-proceso">En proceso</span>' : '<span class="badge b-baja">Sin empezar</span>')+'</td>' +
-      '<td class="c-plazo'+(v ? ' venc' : '')+'">'+esc(plazo)+'</td></tr>';
+      '<td class="c-plazo'+(v ? ' venc' : '')+'" data-v="'+esc(v ? 'Vencido' : (t.escalation_at ? fmtFecha(t.escalation_at).split(' ')[0] : ''))+'"' +
+        ' data-s="'+(t.escalation_at ? new Date(t.escalation_at).getTime() : 9e15)+'">'+esc(plazo)+'</td></tr>';
   }).join('');
   cont.innerHTML = '<div class="tkt-w"><table class="tkt"><thead><tr>' +
     '<th style="width:9%">N°</th><th>Trabajo</th><th class="c-inst">Institución</th>' +
     '<th>Prioridad</th><th class="c-est">Estado</th><th>Plazo</th></tr></thead><tbody>'+filas+'</tbody></table></div>';
   const porId = new Map(lista.map(t=>[String(t.id), t]));
   cont.querySelectorAll('tbody tr').forEach(tr=>{ tr.onclick = ()=>abrirDetalle(porId.get(tr.dataset.id)); });
+  if(window.FiltroTabla) FiltroTabla.activar(cont.querySelector('.tkt'), 'trabajos');
 }
 
 window.matchMedia('(min-width:1000px)').addEventListener('change', ()=>renderLista());
@@ -1172,7 +1174,8 @@ async function actualizarApp(){
      No modifica nada del código de arriba. -->
 <script src="./jsqr.min.js?v=5"></script>
 <script>window.PREV_ROL = 'proveedor';</script>
-<script src="./preventivo-ui-beta.js?v=1"></script>
+<script src="./filtro-tabla.js?v=1"></script>
+<script src="./preventivo-ui-beta.js?v=2"></script>
 <script src="./cerrados-ui.js?v=2"></script>
 <script src="./comentario-ui.js?v=1"></script>
 <script>ComentarioUI.montar('det-com-fotos');</script>
