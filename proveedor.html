@@ -88,7 +88,8 @@ html,body{height:100%;height:-webkit-fill-available;overflow:hidden;background:v
 .dlbl i{font-size:15px;}
 .dval{font-size:13px;font-weight:600;text-align:right;word-break:break-word;}
 .ddesc{background:var(--surface);border-radius:var(--r);padding:14px 16px;font-size:14px;color:var(--text2);
-  line-height:1.7;margin-bottom:12px;border:0.5px solid var(--border);white-space:pre-wrap;}
+  line-height:1.7;margin-bottom:12px;border:0.5px solid var(--border);}
+#det-desc{white-space:pre-wrap;}
 .ddesc-title{font-size:11px;font-weight:700;color:var(--text3);text-transform:uppercase;letter-spacing:0.06em;margin-bottom:8px;}
 .fotos{display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;}
 .fotos img{width:104px;height:104px;object-fit:cover;border-radius:10px;border:0.5px solid var(--border);cursor:pointer;background:var(--surface2);}
@@ -140,6 +141,60 @@ textarea{resize:vertical;}
 .lightbox.on{display:flex;}
 .lightbox img{max-width:96%;max-height:88%;border-radius:8px;}
 .lightbox .cerrar{position:absolute;top:calc(14px + env(safe-area-inset-top));right:18px;color:#fff;font-size:30px;cursor:pointer;}
+
+/* ═════ Versión escritorio: se activa sola en pantallas anchas ═════ */
+.side-brand{display:none;}
+@media (min-width:1000px){
+  .app{flex-direction:row;}
+  .bnav{order:-1;width:240px;flex-shrink:0;display:flex !important;flex-direction:column;gap:4px;
+    border-top:none;border-right:0.5px solid var(--border);padding:20px 12px;overflow-y:auto;}
+  .side-brand{display:flex;flex-direction:column;gap:16px;margin-bottom:14px;}
+  .sb-logo{display:flex;align-items:center;gap:10px;padding:0 6px;}
+  .sb-ic{width:36px;height:36px;border-radius:10px;background:var(--teal);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;}
+  .sb-t1{font-size:14px;font-weight:700;line-height:1.2;}
+  .sb-t2{font-size:11px;font-weight:700;color:var(--teal);letter-spacing:0.06em;}
+  .sb-emp{background:var(--teal-bg);border-radius:10px;padding:10px 12px;}
+  .sb-emp-l{font-size:11px;color:#0a5a46;font-weight:600;}
+  .sb-emp-n{font-size:15px;font-weight:700;color:var(--teal);word-break:break-word;}
+  .bn{flex-direction:row !important;justify-content:flex-start;gap:10px !important;font-size:14px !important;
+    padding:11px 12px !important;border-radius:8px;color:var(--text2);text-align:left;}
+  .bn i{font-size:19px;}
+  .bn:hover{background:var(--surface2);}
+  .bn.active{background:var(--teal-bg);color:var(--teal);}
+  .screen{padding-left:12px;padding-right:12px;}
+  .pt{font-size:26px;}
+  .frow{flex-wrap:wrap;}
+  /* Lista de trabajos como tabla */
+  .esc-stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;padding:0 16px 14px;}
+  .esc-st{text-align:left;border:1.5px solid var(--border);background:var(--surface);border-radius:12px;
+    padding:12px 16px;font-family:inherit;cursor:pointer;color:var(--text);}
+  .esc-st span{display:block;font-size:12px;font-weight:600;color:var(--text2);}
+  .esc-st b{display:block;font-size:26px;font-weight:700;line-height:1.2;}
+  .esc-st.proc{background:var(--agua-bg);border-color:var(--agua-border);} .esc-st.proc span,.esc-st.proc b{color:var(--agua);}
+  .esc-st.venc{background:var(--red-bg);border-color:rgba(163,45,45,0.3);} .esc-st.venc span,.esc-st.venc b{color:var(--red);}
+  .esc-st.on{box-shadow:0 0 0 2px var(--teal);}
+  .tkt-w{background:var(--surface);border:0.5px solid var(--border);border-radius:var(--r);overflow-x:auto;}
+  .tkt{width:100%;border-collapse:collapse;font-size:13px;}
+  .tkt th{text-align:left;font-size:11px;font-weight:700;color:var(--text2);text-transform:uppercase;letter-spacing:.05em;
+    padding:10px 12px;background:#fafafa;border-bottom:0.5px solid var(--border);white-space:nowrap;}
+  .tkt td{padding:9px 12px;border-bottom:0.5px solid rgba(0,0,0,0.07);vertical-align:middle;}
+  .tkt tbody tr{cursor:pointer;}
+  .tkt tbody tr:last-child td{border-bottom:none;}
+  .tkt tbody tr:hover td{background:#f7faf9;}
+  .tkt tr.sel td{background:var(--teal-bg);}
+  .tkt .c-num{font-weight:700;color:var(--text2);white-space:nowrap;}
+  .tkt .c-tit{font-weight:600;font-size:14px;}
+  .tkt .c-sub{font-size:12px;color:var(--text2);margin-top:2px;}
+  .tkt .c-plazo{white-space:nowrap;font-weight:600;}
+  .tkt .c-plazo.venc{color:var(--red);}
+  .screens:has(#s-detalle.active) .tkt .c-inst,.screens:has(#s-detalle.active) .tkt .c-est{display:none;}
+  .screens:has(#s-detalle.active) .tkt .c-tit{font-size:13px;}
+  /* Detalle al costado de la lista */
+  #s-detalle{left:auto;width:420px;border-left:0.5px solid var(--border);background:var(--surface);}
+  .screens:has(#s-detalle.active) #s-espera{display:block;right:420px;}
+  .csec{max-width:600px;}
+  .toast{left:auto;right:24px;bottom:24px;width:380px;}
+}
 </style>
 <script defer src="./actualizar.js"></script>
 </head>
@@ -161,6 +216,7 @@ textarea{resize:vertical;}
           <button class="back" onclick="refrescar(true)" title="Actualizar"><i class="ti ti-refresh" id="ic-refresh"></i></button>
         </div>
       </div>
+      <div class="esc-stats" id="espera-stats" style="display:none;"></div>
       <div class="frow" id="filtros">
         <button class="fbtn active" data-f="todos" onclick="setFiltro(this)">Todos</button>
         <button class="fbtn" data-f="nuevos" onclick="setFiltro(this)">Sin empezar</button>
@@ -259,6 +315,11 @@ textarea{resize:vertical;}
   </div>
 
   <div class="bnav">
+    <div class="side-brand">
+      <div class="sb-logo"><div class="sb-ic"><i class="ti ti-tool"></i></div>
+        <div><div class="sb-t1">GO Mantenimiento</div><div class="sb-t2">PROVEEDORES</div></div></div>
+      <div class="sb-emp"><div class="sb-emp-l">Empresa</div><div class="sb-emp-n" id="sb-emp">—</div></div>
+    </div>
     <button class="bn active" id="bn-espera" onclick="navTo('s-espera','bn-espera')"><i class="ti ti-clock"></i>En espera</button>
     <button class="bn" id="bn-config" onclick="navTo('s-config','bn-config')"><i class="ti ti-settings"></i>Config</button>
   </div>
@@ -292,7 +353,7 @@ textarea{resize:vertical;}
    - No se muestra el mail del solicitante (dato interno).
    ═══════════════════════════════════════════════════════════ */
 
-const APP_BUILD   = 'PROV-v19';
+const APP_BUILD   = 'PROV-v20';
 const CFG_KEY     = 'gored_proveedor_cfg';
 const CACHE_KEY   = 'gored_proveedor_tickets';
 const CACHE_TTL   = 5 * 60 * 1000;
@@ -644,12 +705,16 @@ function renderLista(errorMsg){
 
   if(!MI_ID){
     sub.textContent = 'Sin configurar';
+    $('sb-emp').textContent = 'Sin configurar';
+    statsEscritorio();
     warn.innerHTML = '<div class="warn">Entrá a <b>Config</b> y elegí tu empresa para ver tus trabajos.</div>';
     cont.innerHTML = '<div class="empty"><i class="ti ti-building-store"></i>Todavía no elegiste tu empresa.</div>';
     return;
   }
   if(errorMsg) warn.innerHTML = '<div class="warn">' + esc(errorMsg) + '</div>';
 
+  $('sb-emp').textContent = MI_NOMBRE;
+  statsEscritorio();
   const lista = ticketsFiltrados();
   const venc  = misTickets.filter(esVencido).length;
   sub.textContent = MI_NOMBRE + ' · ' + misTickets.length +
@@ -660,6 +725,8 @@ function renderLista(errorMsg){
       (misTickets.length ? 'Ningún trabajo con este filtro.' : '¡No tenés trabajos pendientes!') + '</div>';
     return;
   }
+
+  if(ESCRITORIO()){ tablaEscritorio(cont, lista); return; }
 
   const grupos = {};
   lista.forEach(t=>{
@@ -680,7 +747,9 @@ function renderLista(errorMsg){
       const proc = t.state_id === 2;
       const loc  = ubicacion(t);
       const el   = document.createElement('div');
-      el.className = 'tk' + (v ? ' venc' : (proc ? ' proceso' : ''));
+      el.className = 'tk' + (v ? ' venc' : (proc ? ' proceso' : '')) +
+        (ticketActivo && ticketActivo.id === t.id ? ' sel' : '');
+      el.dataset.id = t.id;
       el.innerHTML =
         '<div class="tk-top"><div style="flex:1;">' +
           '<div class="tk-num">#' + esc(t.number || t.id) + '</div>' +
@@ -699,6 +768,52 @@ function renderLista(errorMsg){
   cont.innerHTML = '';
   cont.appendChild(frag);
 }
+
+/* ── Versión computadora: resumen y tabla ─────────────────── */
+function ESCRITORIO(){ return window.matchMedia('(min-width:1000px)').matches; }
+
+function statsEscritorio(){
+  const st = $('espera-stats');
+  if(!ESCRITORIO() || !MI_ID){ st.style.display = 'none'; return; }
+  const n = {
+    todos: misTickets.length,
+    nuevos: misTickets.filter(t=>t.state_id !== 2).length,
+    proceso: misTickets.filter(t=>t.state_id === 2).length,
+    vencidos: misTickets.filter(esVencido).length
+  };
+  st.innerHTML = [['todos','Asignados',''],['nuevos','Sin empezar',''],['proceso','En proceso','proc'],['vencidos','Vencidos','venc']]
+    .map(([k,l,c])=>'<button class="esc-st '+c+(filtroActivo===k?' on':'')+'" data-f="'+k+'"><span>'+l+'</span><b>'+n[k]+'</b></button>').join('');
+  st.querySelectorAll('.esc-st').forEach(b=>{
+    b.onclick = ()=>setFiltro(document.querySelector('#filtros .fbtn[data-f="'+b.dataset.f+'"]'));
+  });
+  st.style.display = '';
+}
+
+function tablaEscritorio(cont, lista){
+  const filas = lista.map(t=>{
+    const {label, cls, peso} = prioInfo(t.priority_id);
+    const v = esVencido(t), proc = t.state_id === 2;
+    const loc = ubicacion(t);
+    const plazo = v ? 'Venció ' + fmtFecha(t.escalation_at) : (t.escalation_at ? fmtFecha(t.escalation_at) : '—');
+    return '<tr data-id="'+t.id+'"'+(ticketActivo && ticketActivo.id === t.id ? ' class="sel"' : '')+'>' +
+      '<td class="c-num" data-s="'+esc(t.number || t.id)+'">#'+esc(t.number || t.id)+'</td>' +
+      '<td data-v="'+esc(t.title || 'Sin título')+'"><div class="c-tit">'+esc(t.title || 'Sin título')+'</div>' +
+        (loc ? '<div class="c-sub">'+esc(loc)+'</div>' : '')+'</td>' +
+      '<td class="c-inst">'+esc(nombreInst(t))+'</td>' +
+      '<td data-s="'+peso+'"><span class="badge '+cls+'">'+label+'</span></td>' +
+      '<td class="c-est">'+(proc ? '<span class="badge b-proceso">En proceso</span>' : '<span class="badge b-baja">Sin empezar</span>')+'</td>' +
+      '<td class="c-plazo'+(v ? ' venc' : '')+'" data-v="'+esc(v ? 'Vencido' : (t.escalation_at ? fmtFecha(t.escalation_at).split(' ')[0] : ''))+'"' +
+        ' data-s="'+(t.escalation_at ? new Date(t.escalation_at).getTime() : 9e15)+'">'+esc(plazo)+'</td></tr>';
+  }).join('');
+  cont.innerHTML = '<div class="tkt-w"><table class="tkt"><thead><tr>' +
+    '<th style="width:9%">N°</th><th>Trabajo</th><th class="c-inst">Institución</th>' +
+    '<th>Prioridad</th><th class="c-est">Estado</th><th>Plazo</th></tr></thead><tbody>'+filas+'</tbody></table></div>';
+  const porId = new Map(lista.map(t=>[String(t.id), t]));
+  cont.querySelectorAll('tbody tr').forEach(tr=>{ tr.onclick = ()=>abrirDetalle(porId.get(tr.dataset.id)); });
+  if(window.FiltroTabla) FiltroTabla.activar(cont.querySelector('.tkt'), 'trabajos');
+}
+
+window.matchMedia('(min-width:1000px)').addEventListener('change', ()=>renderLista());
 
 /* ── Detalle ─────────────────────────────────────────────── */
 function abrirDetalle(t){
@@ -729,7 +844,9 @@ function abrirDetalle(t){
   btnC.innerHTML = '<i class="ti ti-check" style="margin-right:6px;"></i>Trabajo terminado';
 
   $('det-fotos').innerHTML = '';
-  goTo('s-detalle');
+  document.querySelectorAll('#espera-list .tk, #espera-list tbody tr').forEach(x=>x.classList.toggle('sel', x.dataset.id == t.id));
+  if($('s-detalle').classList.contains('active')) _show('s-detalle');
+  else goTo('s-detalle');
   cargarFotos(t);
 }
 
@@ -1057,7 +1174,8 @@ async function actualizarApp(){
      No modifica nada del código de arriba. -->
 <script src="./jsqr.min.js?v=5"></script>
 <script>window.PREV_ROL = 'proveedor';</script>
-<script src="./preventivo-ui.js?v=18"></script>
+<script src="./filtro-tabla.js?v=1"></script>
+<script src="./preventivo-ui.js?v=19"></script>
 <script src="./cerrados-ui.js?v=2"></script>
 <script src="./comentario-ui.js?v=1"></script>
 <script>ComentarioUI.montar('det-com-fotos');</script>

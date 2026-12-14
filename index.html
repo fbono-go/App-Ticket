@@ -287,6 +287,51 @@ textarea{resize:vertical;}
 .dest-item.on .dest-check{background:var(--blue);border-color:var(--blue);}
 .dest-check i{font-size:13px;color:#fff;display:none;}
 .dest-item.on .dest-check i{display:block;}
+
+/* ═════ Versión escritorio: se activa sola en pantallas anchas ═════ */
+.side-brand{display:none;}
+@media (min-width:1000px){
+  .app{flex-direction:row;}
+  .app > .sb{display:none;}
+  .bnav{order:-1;width:240px;flex-shrink:0;flex-direction:column;gap:4px;min-height:0;
+    border-top:none;border-right:0.5px solid var(--border);padding:20px 12px;overflow-y:auto;}
+  .side-brand{display:flex;align-items:center;gap:10px;padding:0 6px;margin-bottom:18px;}
+  .sb-ic{width:36px;height:36px;border-radius:10px;background:var(--blue);color:#fff;display:flex;align-items:center;justify-content:center;font-size:20px;}
+  .sb-t1{font-size:14px;font-weight:700;line-height:1.2;color:var(--text);}
+  .sb-t2{font-size:11px;font-weight:700;color:var(--blue);letter-spacing:0.06em;}
+  .bn{flex:0 0 auto;flex-direction:row;justify-content:flex-start;gap:10px;font-size:14px;letter-spacing:0;
+    padding:11px 12px;background:none;border-color:transparent;box-shadow:none;color:var(--text2);}
+  .bn i{font-size:19px;}
+  .bn:hover{background:var(--surface2);}
+  .bn.active{background:var(--blue-bg);border-color:transparent;}
+  .bn:active,.bn.press{transform:none;box-shadow:none;}
+  .screen{padding-left:max(8px,calc((100% - 1100px) / 2));padding-right:max(8px,calc((100% - 1100px) / 2));}
+  .pt{font-size:26px;}
+  .ngrid2{grid-template-columns:repeat(4,minmax(0,1fr));}
+  .ngrid3{grid-template-columns:repeat(auto-fill,minmax(170px,1fr));}
+  /* Listas de tickets: una fila por ticket, como tabla */
+  .tk{display:flex;align-items:center;gap:16px;padding:9px 14px;margin-bottom:4px;}
+  .tk-top{flex:1;min-width:0;margin:0;align-items:center;gap:12px;}
+  .tk-top > div{display:flex;align-items:baseline;gap:12px;min-width:0;}
+  .tk-num{margin:0;flex:0 0 62px;}
+  .tk-title{white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  .tk-bot{flex:0 0 260px;justify-content:flex-end;gap:16px;margin:0;}
+  #espera-list .tk > div{flex:1;min-width:0;align-items:center !important;}
+  #espera-list .tk > div > div{align-items:center !important;min-width:0;}
+  #espera-list .tk > div > div > div:last-child{display:flex;align-items:center;gap:14px;min-width:0;}
+  #espera-list .tk-title{flex:1;min-width:0;}
+  #espera-list .tk > div > div > div:last-child > div[style]{margin:0 !important;flex:0 0 220px;
+    white-space:nowrap;overflow:hidden;text-overflow:ellipsis;}
+  #espera-list .tk-bot{flex:0 0 110px;}
+  #espera-list .tk button{font-size:22px !important;padding:0 !important;}
+  .tk:active,.nc:active{transform:none;}
+  .csec{max-width:640px;}
+  /* Detalle al costado de la pantalla desde donde se abrió */
+  #s-detalle{left:auto;width:460px;padding-left:0;padding-right:0;border-left:0.5px solid var(--border);}
+  .screens:has(#s-detalle.active) .screen.bajo{display:block;right:460px;width:auto;}
+  .screens:has(#s-detalle.active) .screen.bajo .tk-bot{flex-basis:auto;}
+  .screens:has(#s-detalle.active) #espera-list .tk > div > div > div:last-child > div[style]{display:none;}
+}
 </style>
   <link rel="manifest" href="manifest.json">
   <meta name="theme-color" content="#f5f5f7">
@@ -862,6 +907,8 @@ textarea{resize:vertical;}
 
   <!-- BOTTOM NAV -->
   <div class="bnav">
+    <div class="side-brand"><div class="sb-ic"><i class="ti ti-tool"></i></div>
+      <div><div class="sb-t1">GO Mantenimiento</div><div class="sb-t2">REFERENTES</div></div></div>
     <button class="bn active" id="bn-home" onclick="navTo('s-home','bn-home')"><i class="ti ti-layout-dashboard"></i>Inicio</button>
     <button class="bn" id="bn-crear" onclick="navTo('s-crear','bn-crear')"><i class="ti ti-plus"></i>Crear</button>
     <button class="bn" id="bn-reportes" onclick="navTo('s-reportes','bn-reportes')"><i class="ti ti-file-analytics"></i>Reportes</button>
@@ -1154,9 +1201,14 @@ document.querySelectorAll('.bn').forEach(btn=>{
 });
 
 function _show(id){
-  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active'));
+  // En escritorio el detalle se abre al costado: la pantalla de origen queda
+  // visible (clase "bajo"). En el celular la clase no tiene ningún efecto.
+  const prev=document.querySelector('.screen.active');
+  const origen=prev && prev.id==='s-detalle' ? document.querySelector('.screen.bajo') : prev;
+  document.querySelectorAll('.screen').forEach(s=>s.classList.remove('active','bajo'));
   const el=document.getElementById(id);
   if(el) el.classList.add('active');
+  if(id==='s-detalle' && origen && origen!==el) origen.classList.add('bajo');
 }
 
 function renderForScreen(s){
@@ -1454,7 +1506,9 @@ function viewTicket(ticketId){
   if(descEl) descEl.textContent = t.descripcion || 'Sin descripción';
 
   cargarAdjuntos(t);
-  goTo('s-detalle');
+  // Cambiar de ticket con el detalle ya abierto no apila historial.
+  if(document.getElementById('s-detalle').classList.contains('active')) _show('s-detalle');
+  else goTo('s-detalle');
 }
 
 // Muestra las imágenes adjuntas del ticket debajo de la descripción.

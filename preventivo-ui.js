@@ -673,6 +673,9 @@
   }
 
   /* ── Pantallas ──────────────────────────────────────────────────────── */
+  /* En pantallas anchas (computadora) la lista se dibuja como tabla. */
+  const ESCRITORIO = () => window.matchMedia('(min-width:1000px)').matches;
+
   function mostrar(id) {
     document.querySelectorAll('.prev-pant').forEach((p) => p.classList.remove('on'));
     const el = $(id);
@@ -700,15 +703,18 @@
     }
 
     const inst = cfg.institucion;
-    cont.innerHTML = `
-      <div class="prev-card">
-        <label class="prev-lbl">Institución</label>
+    const selInst = `
         <select id="prev-inst" class="prev-input" onchange="PREV.cambiarInstitucion(this.value)">
           <option value="">Elegí una…</option>
           ${instituciones().map((i) =>
             `<option value="${esc(i.v)}" ${String(i.v) === String(inst) ? 'selected' : ''}>${esc(i.t)}</option>`).join('')}
-        </select>
-      </div>
+        </select>`;
+    // En la computadora la institución va en la misma barra que el código del equipo.
+    const barra = ESCRITORIO() && seccion === 'preventivo';
+    cont.innerHTML = `
+      ${barra ? '' : `<div class="prev-card">
+        <label class="prev-lbl">Institución</label>${selInst}
+      </div>`}
       ${seccion === 'correctivo' ? `
       <button class="prev-btn prev-grande" onclick="PREV.escanear('trabajo')" ${inst ? '' : 'disabled'}>
         <i class="ti ti-qrcode"></i> Escanear el equipo reparado
@@ -723,9 +729,19 @@
       <div class="prev-hint">Consultá todo lo que se le hizo a cualquier equipo:
         preventivos, reparaciones y desvíos. También podés corregir sus datos
         desde ahí si algo quedó mal cargado.</div>` : `
+      ${barra ? `
+      <div class="prev-esc-bar">
+        <label class="prev-esc-lbl0" for="prev-inst">Institución</label>${selInst}
+        <span class="prev-esc-lbl">Código del equipo</span>
+        <input id="prev-cod-esc" class="prev-input" placeholder="Ej. ICR-AA-0123" ${inst ? '' : 'disabled'}
+               onkeydown="if(event.key==='Enter')PREV.abrirCodigo()">
+        <button class="prev-btn" onclick="PREV.abrirCodigo()" ${inst ? '' : 'disabled'}>Abrir checklist</button>
+        <button class="prev-btn prev-sec" onclick="PREV.escanear()" ${inst ? '' : 'disabled'}>
+          <i class="ti ti-qrcode"></i> Cámara</button>
+      </div>` : `
       <button class="prev-btn prev-grande" onclick="PREV.escanear()" ${inst ? '' : 'disabled'}>
         <i class="ti ti-qrcode"></i> Escanear equipo
-      </button>
+      </button>`}
       <div id="prev-auditorias"></div>
       <div id="prev-vence"></div>`}`;
 
@@ -983,6 +999,11 @@
         Tocá el número otra vez para ver todo.</div>` : ''}`;
 
     const visibles = filtroEst ? enLugar.filter((e) => e._est === filtroEst) : enLugar;
+    if (ESCRITORIO()) {
+      c.innerHTML = vencEscritorio(chipsLugar, cuenta, visibles);
+      if (window.FiltroTabla) FiltroTabla.activar(c.querySelector('.prev-tabla'), 'prev-venc');
+      return;
+    }
     if (!visibles.length) {
       c.innerHTML = chipsLugar + contadores + `<div class="prev-card prev-ok"><b>${
         filtroEst ? 'Nada en esta situación' : 'Todo al día'}</b>
@@ -1014,6 +1035,46 @@
     c.innerHTML = chipsLugar + contadores + cuerpo;
   }
 
+  /** Versión computadora: resumen en tarjetas grandes y una sola tabla. */
+  function vencEscritorio(chipsLugar, cuenta, visibles) {
+    const tarjetas = `<div class="prev-esc-cont">${[['rojo', 'Vencidos o sin fecha'],
+      ['amarillo', 'Vencen en 7 días'], ['verde', 'Al día']].map(([k, t]) => `
+      <button class="prev-esc-c ${k} ${filtroEst === k ? 'on' : ''}" onclick="PREV.filtrarEstado('${k}')">
+        <span>${t}</span><b>${cuenta[k]}</b></button>`).join('')}</div>`;
+    if (!visibles.length) {
+      return chipsLugar + tarjetas + `<div class="prev-card prev-ok"><b>${
+        filtroEst ? 'Nada en esta situación' : 'Todo al día'}</b></div>`;
+    }
+    const filas = visibles.map((e) => `
+      <tr class="${e._est}">
+        <td class="prev-t-id">${esc(e.equipo_id)}</td>
+        <td>${esc([e.marca, nombreTipo(e.tipo)].filter(Boolean).join(' · ') || '—')}</td>
+        <td>${esc(e._lugar)}</td>
+        <td>${esc(/^\d+$/.test(e._piso) ? 'Piso ' + e._piso : e._piso)}</td>
+        <td class="prev-t-ubi">${esc(e.ubicacion_detalle || '—')}</td>
+        <td data-v="${esc(NOMBRE_EST_CORTO[e._est])}" data-s="${e.dias_restantes == null ? -99999 : e.dias_restantes}">
+          <span class="prev-t-est ${e._est}">${esc(textoVenc(e))}</span></td>
+        <td class="prev-t-acc"><button class="prev-t-hist" onclick="PREV.verHistorial('${esc(e.equipo_id)}')">
+          <i class="ti ti-history"></i> Historial</button></td>
+      </tr>`).join('');
+    return chipsLugar + tarjetas + `
+      <div class="prev-tabla-w"><table class="prev-tabla">
+        <thead><tr><th>Código</th><th>Equipo</th><th>Lugar</th><th>Piso</th>
+          <th>Ubicación</th><th>Estado</th><th data-nofiltro></th></tr></thead>
+        <tbody>${filas}</tbody></table></div>
+      <div class="prev-hint">Se listan los vencidos, los que no tienen fecha y los que vencen en los
+        próximos 30 días. Los que están más lejos se cuentan en «Al día».</div>`;
+  }
+
+  /** Abre el checklist escribiendo el código de la etiqueta (computadora sin cámara). */
+  function abrirCodigo() {
+    const v = (($('prev-cod-esc') || {}).value || '').trim();
+    if (!v) return;
+    cerrarEscaner();
+    resolverCodigo(v);
+  }
+
+  const NOMBRE_EST_CORTO = { rojo: 'Vencido o sin fecha', amarillo: 'Vence en 7 días', verde: 'Al día' };
   const NOMBRE_EST = { rojo: 'vencidos o sin fecha', amarillo: 'vencen en 7 días o menos',
     verde: 'al día que vencen en los próximos 30 días' };
 
@@ -3100,6 +3161,39 @@
   .prev-cont-i b{display:block;font-size:19px;font-weight:800;line-height:1.1;color:#8a93a0;}
   .prev-cont-i span{display:block;font-size:10px;font-weight:600;color:#8a93a0;margin-top:3px;}
   .prev-cont-i.rojo b{color:#c0392b;}
+  @media (min-width:1000px){
+    .prev-pant{padding:14px 4px 40px;}
+    .prev-esc-bar{display:flex;flex-wrap:wrap;align-items:center;gap:10px;background:#fff;
+      border:1px solid #e3e8ef;border-radius:12px;padding:12px 16px;margin:0 0 14px;}
+    .prev-esc-lbl{font-size:13px;font-weight:600;color:#1a2733;margin-left:auto;}
+    .prev-esc-bar .prev-input{width:200px;margin:0;padding:10px 12px;}
+    .prev-esc-lbl0{font-size:13px;font-weight:600;color:#1a2733;}
+    .prev-esc-bar select.prev-input{width:240px;}
+    .prev-esc-bar .prev-btn{width:auto;margin:0;padding:10px 16px;font-size:13px;}
+    .prev-esc-cont{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0;}
+    .prev-esc-c{text-align:left;border:1.5px solid transparent;border-radius:12px;padding:12px 16px;
+      font-family:inherit;cursor:pointer;}
+    .prev-esc-c span{display:block;font-size:12px;font-weight:600;}
+    .prev-esc-c b{display:block;font-size:26px;font-weight:700;line-height:1.2;}
+    .prev-esc-c.rojo{background:#FCEBEB;color:#A32D2D;} .prev-esc-c.amarillo{background:#FAEEDA;color:#854F0B;}
+    .prev-esc-c.verde{background:#EAF3DE;color:#3B6D11;} .prev-esc-c.on{border-color:currentColor;}
+    .prev-tabla-w{background:#fff;border:1px solid #e3e8ef;border-radius:12px;overflow-x:auto;margin-bottom:8px;}
+    .prev-tabla{width:100%;border-collapse:collapse;font-size:13px;color:#1a2733;}
+    .prev-tabla th{text-align:left;font-size:11px;font-weight:700;color:#6e6e73;text-transform:uppercase;
+      letter-spacing:.05em;padding:10px 12px;background:#fafafa;border-bottom:1px solid #e3e8ef;white-space:nowrap;}
+    .prev-tabla td{padding:9px 12px;border-bottom:1px solid #eef1f5;vertical-align:middle;}
+    .prev-tabla tbody tr:last-child td{border-bottom:none;}
+    .prev-tabla tbody tr:hover td{background:#f7faf9;}
+    .prev-t-id{font-weight:700;white-space:nowrap;}
+    .prev-t-ubi{color:#5a6472;}
+    .prev-t-est{font-size:12px;font-weight:600;padding:3px 9px;border-radius:20px;white-space:nowrap;}
+    .prev-t-est.rojo{background:#FCEBEB;color:#A32D2D;} .prev-t-est.amarillo{background:#FAEEDA;color:#854F0B;}
+    .prev-t-est.verde{background:#EAF3DE;color:#3B6D11;}
+    .prev-t-acc{text-align:right;}
+    .prev-t-hist{border:1px solid #d7dee7;background:#fff;border-radius:8px;padding:6px 10px;font:inherit;
+      font-size:12px;font-weight:600;cursor:pointer;color:#1a2733;white-space:nowrap;}
+    .prev-t-hist:hover{border-color:#0F6E56;color:#0F6E56;}
+  }
   .prev-cont-i.amarillo b{color:#A67C00;} .prev-cont-i.verde b{color:#1f7a3a;}
   .prev-lugar{display:flex;align-items:center;gap:6px;flex-wrap:wrap;margin:20px 2px 4px;
     font-size:13.5px;font-weight:700;color:#0060D6;}
@@ -3413,8 +3507,13 @@
   }
 
   /* ── API pública (la usan los onclick del HTML) ─────────────────────── */
+  window.matchMedia('(min-width:1000px)').addEventListener('change', () => {
+    const p = $('prev-pant-inicio');
+    if (p && p.classList.contains('on')) renderInicio();
+  });
+
   window.PREV = {
-    inicio, escanear, cargarManual, cambiarInstitucion, guardarTecnico,
+    inicio, escanear, cargarManual, abrirCodigo, cambiarInstitucion, guardarTecnico,
     guardarTecnicoConfig, correctivo,
     recargarVinculos: () => cargarVinculosAlta(tipoDe(($('prev-a-tipo') || {}).value)),
     lugarCambio: () => {
