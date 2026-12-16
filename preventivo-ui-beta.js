@@ -1662,16 +1662,26 @@
     mostrar('prev-pant-check');
   }
 
-  /** Repite los campos marcados con repetir_por según los datos del equipo. */
+  /* Repite los campos marcados con repetir_por según los datos del equipo.
+     repetir_por es una columna (cant_compresores) o una respuesta del alta
+     («dato_fases»). Misma regla que expandirPara en el servidor: si difieren,
+     el servidor no encuentra las respuestas. */
+  const REPETICIONES_MAX = 12;
+  const SUFIJOS_REPETICION = { dato_fases: ['fase R', 'fase S', 'fase T'] };
+
   function expandir(checklist, eq) {
+    const datos = (eq && eq.datos) || {};
     const salida = [];
     for (const c of checklist) {
       if (!c.repetir_por) { salida.push(c); continue; }
-      const n = Math.max(1, Math.round(Number(eq && eq[c.repetir_por]) || 1));
+      const col = String(c.repetir_por);
+      const crudo = col.startsWith('dato_') ? datos[col.slice(5)] : (eq && eq[col]);
+      const n = Math.min(REPETICIONES_MAX, Math.max(1, Math.round(Number(crudo) || 1)));
       if (n === 1) { salida.push(Object.assign({}, c, { indice: 0, repeticiones: 1 })); continue; }
+      const sufijos = SUFIJOS_REPETICION[col];
       for (let i = 0; i < n; i++) {
         salida.push(Object.assign({}, c, {
-          etiqueta: c.etiqueta + ' ' + (i + 1), indice: i, repeticiones: n,
+          etiqueta: c.etiqueta + ' ' + ((sufijos && sufijos[i]) || i + 1), indice: i, repeticiones: n,
         }));
       }
     }

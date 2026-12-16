@@ -996,7 +996,11 @@ input:disabled{background:var(--gris);color:var(--tinta3);}
       }).join('') + '</div>';
       if (bloqueado) h += '<div class="nota">Ya hay equipos cargados con esta pregunta: el tipo de respuesta no se puede cambiar. Si hace falta, retirala y creá otra.</div>';
     }
-    if (F.repetir_por) h += '<div class="nota">Se repite una vez por cada compresor del equipo.</div>';
+    if (F.repetir_por) {
+      const porQue = { cant_compresores: 'compresor', dato_fases: 'fase (R, S y T si es trifásico)',
+        dato_cant_capacitores: 'capacitor' }[F.repetir_por] || F.repetir_por.replace(/^dato_/, '');
+      h += '<div class="nota">Se repite una vez por cada ' + porQue + ' del equipo.</div>';
+    }
     h += '</div>';
 
     // --- en qué nivel de preventivo aparece (solo si el tipo tiene plan)
