@@ -99,6 +99,7 @@
   let TIPOS = [];             // catálogo de checklists
   let INVENTARIO = [];        // equipos de la institución activa
   let COLA = [];              // registros pendientes de subir
+  let VERIF = [];             // altas enviadas que la planilla todavía no confirmó
   let equipoActual = null;
   /** Valor de referencia del equipo para una regla: un dato fijo o «dato_<pregunta del alta>». */
   function refDeEquipo(ref) {
@@ -451,8 +452,13 @@
     b.style.display = n ? 'inline-block' : 'none';
     const av = $('prev-aviso-cola');
     if (av) {
-      av.style.display = COLA.length ? 'block' : 'none';
-      if (!COLA.length) { av.innerHTML = ''; return; }
+      av.style.display = COLA.length || VERIF.length ? 'block' : 'none';
+      if (!COLA.length) {
+        av.classList.remove('prev-mal');
+        av.innerHTML = VERIF.length ? `<b>Verificando ${VERIF.length === 1 ? '1 alta' : VERIF.length + ' altas'} en la planilla…</b>
+          <p>Ya se enviaron. La app confirma sola que quedaron cargadas; si alguna no está, la reenvía.</p>` : '';
+        return;
+      }
       // rojo si alguno ya intentó subir y falló: ahí hay un motivo que leer
       const fallido = COLA.find((r) => r._intentos);
       av.classList.toggle('prev-mal', !!fallido);
@@ -532,12 +538,63 @@
   /** Alta guardada en el celular. Si el equipo ya existía (otro celular), vale igual. */
   async function subirAlta(reg) {
     try {
-      await api('/equipo', { method: 'POST', body: reg.cuerpo });
+      await api('/equipo', { method: 'POST', body: Object.assign({}, reg.cuerpo, reg.reintento ? { reintento: true } : {}) });
     } catch (e) {
       if (e.status !== 409) throw e;
     }
+    await porVerificar(reg.cuerpo, reg._reenvios);
     const local = buscarLocal(reg.equipo_id);
     if (local) delete local._altaPendiente;
+  }
+
+  /* ── Doble control de altas ──────────────────────────────────────────
+     Que el servidor responda "ok" no alcanza: la app pregunta hasta que una
+     relectura de la planilla trae el equipo. Si no lo trae, se reenvía solo. */
+  async function cargarVerif() { VERIF = (await dbGet('kv', 'verificar')) || []; return VERIF; }
+  async function guardarVerif() { await dbSet('kv', VERIF, 'verificar'); pintarBadge(); }
+  async function porVerificar(cuerpo, reenvios) {
+    await cargarVerif();
+    if (!VERIF.some((v) => v.equipo_id === cuerpo.equipo_id)) {
+      VERIF.push({ equipo_id: cuerpo.equipo_id, cuerpo, t: Date.now(), reenvios: reenvios || 0 });
+    }
+    await guardarVerif();
+    programarVerificacion();
+  }
+  function programarVerificacion() {
+    clearTimeout(programarVerificacion._t);
+    programarVerificacion._t = setTimeout(verificarAltas, 30000);
+  }
+  let verificando = false;
+  async function verificarAltas() {
+    if (verificando || !navigator.onLine) return;
+    await cargarVerif();
+    if (!VERIF.length) return;
+    verificando = true;
+    try {
+      const r = await api('/verificar?ids=' + encodeURIComponent(VERIF.map((v) => v.equipo_id).join(',')),
+        { timeout: 20000 });
+      const est = (r && r.estados) || {};
+      const faltan = VERIF.filter((v) => est[v.equipo_id] === 'falta');
+      VERIF = VERIF.filter((v) => est[v.equipo_id] !== 'ok' && est[v.equipo_id] !== 'falta');
+      for (const v of faltan) {
+        if (altaPendiente(v.equipo_id)) continue;
+        await encolar({ _tipo: 'alta', uuid: uuid(), equipo_id: v.equipo_id, fecha: ahoraLocal(), cuerpo: v.cuerpo,
+          reintento: true, _reenvios: (v.reenvios || 0) + 1, _intentos: 1,
+          _error: 'El alta no quedó en la planilla: se reenvía sola' });
+      }
+      await guardarVerif();
+      if (faltan.length) {
+        resultado('error', faltan.length === 1 ? faltan[0].equipo_id + ' no quedó en la planilla'
+          : faltan.length + ' altas no quedaron en la planilla',
+          'La app las vuelve a enviar sola. No hace falta cargarlas de nuevo; si no hay internet, quedan en el celular.');
+        sincronizar(true);
+      }
+    } catch (e) {
+      /* sin servidor: se pregunta en la próxima vuelta */
+    } finally {
+      verificando = false;
+      if (VERIF.length) programarVerificacion();
+    }
   }
 
   const altaPendiente = (id) => COLA.some((r) => r._tipo === 'alta' && r.equipo_id === id);
@@ -1721,6 +1778,7 @@
     try {
       $('prev-pant-alta').classList.add('cargando');
       const r = await api('/equipo', { method: 'POST', body: cuerpo });
+      porVerificar(cuerpo).catch(() => {});
       // con plan de niveles, el equipo recién creado se pide de nuevo: trae sus niveles
       let ficha = null;
       if (((tipoDe(cuerpo.tipo) || {}).plan || []).length) {
@@ -1743,7 +1801,7 @@
         await dbSet('kv', { time: Date.now(), equipos: INVENTARIO }, claveInventario(instId));
       }
       resultado('ok', equipoActual.equipo_id + ' dado de alta',
-        'Ahora completá y guardá el preventivo: hasta que lo guardes, el equipo queda en gris.', { ms: 2600 });
+        'Ahora completá y guardá el preventivo. La app confirma sola que quedó en la planilla.', { ms: 2600 });
       abrirChecklist(Object.assign({}, cuerpo, ficha ? ficha.equipo : {}, { tipo: cuerpo.tipo },
         ficha ? { _checklist: ficha.checklist, _nivel: ficha.nivel } : {}));
     } catch (e) {
@@ -3773,7 +3831,7 @@
     motivoNoCorrectivo: setMotivoNoCorrectivo,
     altaTipoCambio, altaCompresores, guardarAlta, cambiarNivel, todoConforme, set, setNum, setTxt, signo,
     guardarRegistro, guardarAuditoria, abrirAuditoria,
-    agregarFotos, sincronizar,
+    agregarFotos, sincronizar, verificarAltas,
     quitarFoto: (i) => { fotos.splice(i, 1); pintarFotos(); },
     // solo para pruebas automatizadas: agrega una foto sin pasar por la cámara
     __test_agregarFoto: (b64) => {
@@ -3793,6 +3851,7 @@
     montarEnConfig();
     await cargarData();
     await cargarCola();
+    await cargarVerif();
     await cargarTipos(false);
     if (cfg.institucion) {
       try { await cargarInventario(cfg.institucion, false); } catch (e) {}
@@ -3800,12 +3859,14 @@
     if (COLA.length) sincronizar(true);
     actualizarTareas();
     setInterval(() => { if (document.visibilityState === 'visible') actualizarTareas(); }, 5 * 60 * 1000);
+    verificarAltas();
   }
 
-  window.addEventListener('online', () => sincronizar(true));
+  window.addEventListener('online', () => { sincronizar(true); verificarAltas(); });
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     if (COLA.length) sincronizar(true);
+    verificarAltas();
     // al volver a la app se trae lo que cargaron otros (respeta el TTL)
     if (cfg.institucion) cargarInventario(cfg.institucion, false).catch(() => {});
     actualizarTareas();
