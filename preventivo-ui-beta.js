@@ -223,7 +223,7 @@
     const m = String(f || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
     return m ? m[3] + '/' + m[2] + '/' + m[1] : '';
   };
-  const COLA_TXT = 'Quedó guardado SOLO en este celular y se envía solo cuando haya señal. ' +
+  const COLA_TXT = 'Quedó guardado SOLO en este celular y se envía solo cuando haya internet. ' +
     'Hasta entonces no figura en el sistema: no borres la app ni sus datos.';
 
   function vibrar(ms) {
@@ -473,7 +473,7 @@
     await cargarCola();
     if (!COLA.length) { if (!silencioso) aviso('No hay nada pendiente'); return; }
     if (!navigator.onLine) {
-      if (!silencioso) resultado('cola', 'Sin señal', 'No se puede enviar ahora. Los registros siguen guardados en este celular.');
+      if (!silencioso) resultado('cola', 'Sin internet', 'No se puede enviar ahora. Los registros siguen guardados en este celular.');
       return;
     }
 
@@ -564,8 +564,8 @@
       await dbSet('kv', { time: g ? g.time : 0, equipos: INVENTARIO }, clave);
     }
     resultado('cola', cuerpo.equipo_id + ': alta guardada en el celular',
-      (motivo ? 'No llegó al servidor (' + motivo + '). ' : 'Sin señal. ') +
-      'Hacé el preventivo igual: el alta y el preventivo se envían solos cuando haya señal. ' +
+      (motivo ? 'No llegó al servidor (' + motivo + '). ' : 'Sin internet. ') +
+      'Hacé el preventivo igual: el alta y el preventivo se envían solos cuando haya internet. ' +
       'No borres la app ni sus datos.',
       { alCerrar: () => abrirChecklist(Object.assign({}, local, { tipo: cuerpo.tipo })) });
   }
@@ -826,7 +826,7 @@
       return abrirChecklist(eq);
     }
     if (sinServidor && modoEscaneo !== 'preventivo') {
-      resultado('cola', 'Sin señal', 'Este equipo no está guardado en el celular. Escanealo de nuevo con señal.',
+      resultado('cola', 'Sin internet', 'Este equipo no está guardado en el celular. Escanealo de nuevo con internet.',
         { alCerrar: () => mostrar('prev-pant-inicio') });
       return;
     }
@@ -1064,7 +1064,7 @@
 
   /** Abre una auditoría: el equipo y solo las preguntas auditables, nada de lo declarado. */
   async function abrirAuditoria(id) {
-    if (!navigator.onLine) { aviso('Sin conexión: la auditoría se abre con señal'); return; }
+    if (!navigator.onLine) { aviso('Sin conexión: la auditoría se abre con internet'); return; }
     try {
       const r = await api('/auditoria/' + encodeURIComponent(id) + '/detalle?rol=oficial', { timeout: 20000 });
       equipoActual = r.equipo;
@@ -1410,7 +1410,7 @@
         <div class="prev-card prev-warn">
           <b>No se reconoce la institución</b>
           <p>El código <b>${esc(id)}</b> no empieza con el código de ninguna institución.
-             Revisá la etiqueta y, con señal, volvé a intentar.</p>
+             Revisá la etiqueta y, con internet, volvé a intentar.</p>
         </div>`;
       mostrar('prev-pant-alta');
       return;
@@ -1428,7 +1428,7 @@
            en el momento, y queda listo para el preventivo.</p>
       </div>
       ${altaSinServidor ? `<div class="prev-card prev-warn">
-        <b>Sin señal</b>
+        <b>Sin internet</b>
         <p>No se pudo confirmar si este equipo ya estaba cargado. Cargalo igual: queda
            guardado en el celular y, si ya existía, al enviarse se usa el que ya está.</p>
       </div>` : ''}
@@ -2295,7 +2295,7 @@
 
     if (!navigator.onLine || altaPendiente(reg.equipo_id)) {
       await encolar(reg);
-      resultado('cola', navigator.onLine ? 'Preventivo guardado en el celular' : 'Sin señal',
+      resultado('cola', navigator.onLine ? 'Preventivo guardado en el celular' : 'Sin internet',
         (navigator.onLine ? 'Se envía junto con el alta del equipo. ' : '') + COLA_TXT,
         { alCerrar: () => { if (navigator.onLine) sincronizar(true); volverAEscanear(); } });
       return;
@@ -2395,7 +2395,7 @@
 
     if (!navigator.onLine) {
       await encolar(reg);
-      resultado('cola', 'Sin señal', COLA_TXT);
+      resultado('cola', 'Sin internet', COLA_TXT);
       return terminar();
     }
 
@@ -2693,7 +2693,7 @@
 
     if (!navigator.onLine) {
       await encolar(reg);
-      resultado('cola', 'Sin señal', COLA_TXT);
+      resultado('cola', 'Sin internet', COLA_TXT);
       inicio();
       return;
     }
@@ -3277,7 +3277,7 @@
       await cargarInventario(v, false);
       aviso(INVENTARIO.length + ' equipos disponibles sin conexión');
     } catch (e) {
-      aviso('No se pudo bajar el inventario. Con señal, volvé a intentar.');
+      aviso('No se pudo bajar el inventario. Con internet, volvé a intentar.');
     }
     renderInicio();
   }
@@ -3529,10 +3529,11 @@
   #prev-res.on{display:flex;}
   .prev-res-caja{background:#fff;border-radius:16px;padding:22px 20px 16px;max-width:420px;width:100%;
     text-align:center;border-top:8px solid #27ae60;box-shadow:0 12px 40px rgba(0,0,0,.3);}
-  #prev-res.cola .prev-res-caja{border-top-color:#e67e22;}
+  #prev-res.cola .prev-res-caja{border-top-color:#c0392b;}
   #prev-res.error .prev-res-caja{border-top-color:#c0392b;}
   .prev-res-caja i{font-size:52px;display:block;margin-bottom:6px;color:#27ae60;}
-  #prev-res.cola .prev-res-caja i{color:#e67e22;}
+  #prev-res.cola .prev-res-caja i{color:#c0392b;}
+  #prev-res.cola .prev-res-caja b{color:#c0392b;}
   #prev-res.error .prev-res-caja i{color:#c0392b;}
   .prev-res-caja b{display:block;font-size:19px;line-height:1.25;margin-bottom:8px;color:#1a2733;}
   .prev-res-caja p{font-size:15px;line-height:1.4;color:#34495e;margin:0 0 14px;}
