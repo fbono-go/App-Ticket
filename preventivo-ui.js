@@ -30,7 +30,10 @@
   const CFG_PROP = 'gored_prev_cfg';
   const DB_NOMBRE = 'gored_prev';
   const DB_VER = 1;
-  const TTL_INVENTARIO = 24 * 60 * 60 * 1000;   // se refresca a diario
+  // Lo guardado se usa al instante y, pasado este lapso, se revalida por detrás.
+  // Antes era un día entero: un equipo que dio de alta un compañero a la mañana
+  // no estaba en los otros celulares, y sin señal aparecía como "Equipo nuevo".
+  const TTL_INVENTARIO = 10 * 60 * 1000;
   const FOTO_MAX_LADO = 1024;
   const FOTO_MAX_BYTES = 150 * 1024;
   const FOTOS_MAX = 3;
@@ -305,21 +308,59 @@
     // filtro (o con el de antes, que traía todo) no se reutiliza
     const clave = claveInventario(instId);
     const guardado = await dbGet('kv', clave);
-    if (!forzar && guardado && Date.now() - guardado.time < TTL_INVENTARIO) {
+    if (!forzar && guardado) {
       INVENTARIO = guardado.equipos;
+      if (navigator.onLine && Date.now() - guardado.time >= TTL_INVENTARIO) {
+        bajarInventario(instId).catch(() => {});      // por detrás: nadie espera
+      }
       return INVENTARIO;
     }
     try {
-      const q = '/inventario?institucion=' + encodeURIComponent(instId) +
-                '&responsable=' + encodeURIComponent(FILTRO());
-      const r = await api(q);
-      INVENTARIO = r.equipos || [];
-      await dbSet('kv', { time: Date.now(), equipos: INVENTARIO }, clave);
+      INVENTARIO = await bajarInventario(instId);
     } catch (e) {
       INVENTARIO = (guardado && guardado.equipos) || [];
       if (!guardado) throw e;
     }
     return INVENTARIO;
+  }
+
+  /** Baja el inventario y lo guarda. Una sola descarga a la vez por institución y empresa. */
+  let bajando = null;
+  function bajarInventario(instId) {
+    const clave = claveInventario(instId);
+    if (bajando && bajando.clave === clave) return bajando.promesa;
+    const promesa = (async () => {
+      const r = await api('/inventario?institucion=' + encodeURIComponent(instId) +
+                          '&responsable=' + encodeURIComponent(FILTRO()));
+      const equipos = r.equipos || [];
+      await dbSet('kv', { time: Date.now(), equipos }, clave);
+      // si mientras bajaba se cambió de institución o de empresa, la memoria no se pisa
+      if (claveInventario(cfg.institucion) === clave) INVENTARIO = equipos;
+      return equipos;
+    })();
+    bajando = { clave, promesa };
+    promesa.catch(() => {}).finally(() => { if (bajando && bajando.promesa === promesa) bajando = null; });
+    return promesa;
+  }
+
+  /**
+   * Un equipo que encontró el servidor queda guardado en el celular: así la
+   * próxima vez se lo encuentra aunque no haya señal. Solo si es de quien lo
+   * escanea y de la institución elegida (lo mismo que trae el inventario).
+   */
+  async function recordarEquipo(eq) {
+    if (!eq || buscarLocal(eq.equipo_id) || esAjeno(eq)) return;
+    if (eq.estado_equipo === 'fuera_servicio') return;
+    if (String(eq.institucion_id) !== String(cfg.institucion)) return;
+    const mio = eq.niveles ? nivelesMios(eq).length > 0 : eq.responsable === POLITICA();
+    if (!mio) return;
+    const copia = Object.assign({}, eq);
+    delete copia._checklist; delete copia._nivel; delete copia._afecta;
+    INVENTARIO.push(copia);
+    const clave = claveInventario(cfg.institucion);
+    const g = await dbGet('kv', clave);
+    // se conserva la hora de la última descarga: la revalidación sigue su curso
+    await dbSet('kv', { time: g ? g.time : 0, equipos: INVENTARIO }, clave);
   }
 
   const buscarLocal = (id) =>
@@ -627,16 +668,24 @@
     }
 
     let eq = buscarLocal(id);
-    if (!eq && navigator.onLine) {
+    // Sin señal y sin el equipo en el celular no se puede saber si existe.
+    // Antes se ofrecía darlo de alta como "nuevo" aunque ya estuviera cargado.
+    if (!eq && !navigator.onLine) {
+      aviso('Sin señal y este equipo no está guardado en el celular. Escanealo de nuevo con señal.');
+      mostrar('prev-pant-inicio');
+      return;
+    }
+    if (!eq) {
       try {
         const r = await api('/equipo/' + encodeURIComponent(id) + '?responsable=' + encodeURIComponent(FILTRO()), { timeout: 15000 });
         eq = r.equipo;
         if (eq && r.checklist) eq._checklist = r.checklist;
         if (eq && r.nivel !== undefined) eq._nivel = r.nivel;
         if (eq && r.afecta_ambientes) eq._afecta = r.afecta_ambientes;
+        recordarEquipo(eq).catch(() => {});
       } catch (e) {
         if (e.status !== 404) {
-          aviso('Sin conexión y el equipo no está en el celular');
+          aviso('Sin señal y este equipo no está guardado en el celular. Escanealo de nuevo con señal.');
           mostrar('prev-pant-inicio');
           return;
         }
@@ -1571,6 +1620,12 @@
       abrirChecklist(Object.assign({}, cuerpo, ficha ? ficha.equipo : {}, { tipo: cuerpo.tipo },
         ficha ? { _checklist: ficha.checklist, _nivel: ficha.nivel } : {}));
     } catch (e) {
+      // ya lo había cargado otro celular: se abre ese equipo en vez de frenar
+      if (e.status === 409) {
+        aviso('Ese equipo ya estaba cargado. Se abre su checklist.');
+        resolverCodigo(equipoActual.equipo_id);
+        return;
+      }
       aviso(e.message || 'No se pudo dar de alta');
     } finally {
       $('prev-pant-alta').classList.remove('cargando');
@@ -3585,6 +3640,8 @@
   document.addEventListener('visibilitychange', () => {
     if (document.visibilityState !== 'visible') return;
     if (COLA.length) sincronizar(true);
+    // al volver a la app se trae lo que cargaron otros (respeta el TTL)
+    if (cfg.institucion) cargarInventario(cfg.institucion, false).catch(() => {});
     actualizarTareas();
   });
 
