@@ -1019,8 +1019,7 @@
    *   rojo     → ya venció, o no tiene fecha
    *   amarillo → vence en 7 días o menos
    *   verde    → faltan 8 días o más
-   * Un equipo sin ningún preventivo se pinta por su primera fecha prevista
-   * (la reparte el alta), como cualquier otro.
+   * Gris: cargado y todavía sin su primer preventivo; lo decide el servidor.
    */
   function estadoVenc(dias) {
     if (dias === null || dias === undefined || !isFinite(dias) || dias < 0) return 'rojo';
@@ -1028,9 +1027,9 @@
     return 'verde';
   }
   // con niveles el color lo manda el servidor: cada nivel tiene su propio aviso en amarillo
-  const estadoEquipo = (e) => (e.niveles && ['rojo', 'amarillo', 'verde'].includes(e.semaforo)
+  const estadoEquipo = (e) => (e.semaforo === 'gris' || (e.niveles && ['rojo', 'amarillo', 'verde'].includes(e.semaforo))
     ? e.semaforo : estadoVenc(e.dias_restantes));
-  const ORDEN_ESTADO = { rojo: 0, amarillo: 1, verde: 2 };
+  const ORDEN_ESTADO = { rojo: 0, amarillo: 1, gris: 2, verde: 3 };
   const porPrioridad = (a, b) => (ORDEN_ESTADO[a._est] - ORDEN_ESTADO[b._est]) ||
     ((a.dias_restantes ?? -9999) - (b.dias_restantes ?? -9999));
 
@@ -1227,7 +1226,7 @@
     const { r, lista, lugares } = VENC;
 
     const enLugar = filtroLugar ? lista.filter((e) => e._lugar === filtroLugar) : lista;
-    const cuenta = { rojo: 0, amarillo: 0, verde: 0 };
+    const cuenta = { rojo: 0, amarillo: 0, gris: 0, verde: 0 };
     enLugar.forEach((e) => { cuenta[e._est]++; });
     const tot = r.totales || {};
     cuenta.verde += filtroLugar
@@ -1245,7 +1244,7 @@
 
     const contadores = `
       <div class="prev-cont">
-        ${[['rojo', 'Vencidos'], ['amarillo', 'En 7 días'], ['verde', 'Al día']].map(([k, t]) => `
+        ${[['rojo', 'Vencidos'], ['amarillo', 'En 7 días'], ['gris', 'Sin 1er prev.'], ['verde', 'Al día']].map(([k, t]) => `
         <button class="prev-cont-i ${k} ${filtroEst === k ? 'on' : ''}" onclick="PREV.filtrarEstado('${k}')">
           <b>${cuenta[k]}</b><span>${t}</span></button>`).join('')}
       </div>
@@ -1296,7 +1295,7 @@
   /** Versión computadora: resumen en tarjetas grandes y una sola tabla. */
   function vencEscritorio(chipsLugar, cuenta, visibles) {
     const tarjetas = `<div class="prev-esc-cont">${[['rojo', 'Vencidos o sin fecha'],
-      ['amarillo', 'Vencen en 7 días'], ['verde', 'Al día']].map(([k, t]) => `
+      ['amarillo', 'Vencen en 7 días'], ['gris', 'Sin 1er preventivo'], ['verde', 'Al día']].map(([k, t]) => `
       <button class="prev-esc-c ${k} ${filtroEst === k ? 'on' : ''}" onclick="PREV.filtrarEstado('${k}')">
         <span>${t}</span><b>${cuenta[k]}</b></button>`).join('')}</div>`;
     if (!visibles.length) {
@@ -1332,9 +1331,9 @@
     resolverCodigo(v);
   }
 
-  const NOMBRE_EST_CORTO = { rojo: 'Vencido o sin fecha', amarillo: 'Vence en 7 días', verde: 'Al día' };
+  const NOMBRE_EST_CORTO = { rojo: 'Vencido o sin fecha', amarillo: 'Vence en 7 días', gris: 'Sin 1er preventivo', verde: 'Al día' };
   const NOMBRE_EST = { rojo: 'vencidos o sin fecha', amarillo: 'vencen en 7 días o menos',
-    verde: 'al día' };
+    gris: 'sin primer preventivo', verde: 'al día' };
 
   function tarjetaVenc(e) {
     return `
@@ -3442,7 +3441,7 @@
   .prev-lug.alerta{border-color:#eebbb4;}
   .prev-lug.on{background:#0060D6;border-color:#0060D6;color:#fff;}
   .prev-lug.on b{color:#cfe0f8;}
-  .prev-cont{display:grid;grid-template-columns:repeat(5,1fr);gap:6px;margin:12px 0 4px;}
+  .prev-cont{display:grid;grid-template-columns:repeat(4,1fr);gap:6px;margin:12px 0 4px;}
   .prev-cont-i{background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:9px 2px;
     text-align:center;font-family:inherit;cursor:pointer;}
   .prev-cont-i.on{border-color:#0060D6;box-shadow:inset 0 0 0 1px #0060D6;background:#f2f7fe;}
@@ -3458,13 +3457,13 @@
     .prev-esc-lbl0{font-size:13px;font-weight:600;color:#1a2733;}
     .prev-esc-bar select.prev-input{width:240px;}
     .prev-esc-bar .prev-btn{width:auto;margin:0;padding:10px 16px;font-size:13px;}
-    .prev-esc-cont{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin:12px 0;}
+    .prev-esc-cont{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:12px;margin:12px 0;}
     .prev-esc-c{text-align:left;border:1.5px solid transparent;border-radius:12px;padding:12px 16px;
       font-family:inherit;cursor:pointer;}
     .prev-esc-c span{display:block;font-size:12px;font-weight:600;}
     .prev-esc-c b{display:block;font-size:26px;font-weight:700;line-height:1.2;}
     .prev-esc-c.rojo{background:#FCEBEB;color:#A32D2D;} .prev-esc-c.amarillo{background:#FAEEDA;color:#854F0B;}
-    .prev-esc-c.verde{background:#EAF3DE;color:#3B6D11;} .prev-esc-c.on{border-color:currentColor;}
+    .prev-esc-c.verde{background:#EAF3DE;color:#3B6D11;} .prev-esc-c.gris{background:#EEF1F5;color:#5a6472;} .prev-esc-c.on{border-color:currentColor;}
     .prev-tabla-w{background:#fff;border:1px solid #e3e8ef;border-radius:12px;overflow-x:auto;margin-bottom:8px;}
     .prev-tabla{width:100%;border-collapse:collapse;font-size:13px;color:#1a2733;}
     .prev-tabla th{text-align:left;font-size:11px;font-weight:700;color:#6e6e73;text-transform:uppercase;
@@ -3476,7 +3475,7 @@
     .prev-t-ubi{color:#5a6472;}
     .prev-t-est{font-size:12px;font-weight:600;padding:3px 9px;border-radius:20px;white-space:nowrap;}
     .prev-t-est.rojo{background:#FCEBEB;color:#A32D2D;} .prev-t-est.amarillo{background:#FAEEDA;color:#854F0B;}
-    .prev-t-est.verde{background:#EAF3DE;color:#3B6D11;}
+    .prev-t-est.verde{background:#EAF3DE;color:#3B6D11;} .prev-t-est.gris{background:#EEF1F5;color:#5a6472;}
     .prev-t-acc{text-align:right;}
     .prev-t-hist{border:1px solid #d7dee7;background:#fff;border-radius:8px;padding:6px 10px;font:inherit;
       font-size:12px;font-weight:600;cursor:pointer;color:#1a2733;white-space:nowrap;}
@@ -3495,7 +3494,7 @@
   .prev-venc{background:#fff;border:1px solid #e3e8ef;border-left:3px solid #c3ccd8;
     border-radius:10px;padding:10px 13px;margin-bottom:8px;}
   .prev-venc.rojo{border-left-color:#c0392b;}
-  .prev-venc.amarillo{border-left-color:#E6B400;} .prev-venc.verde{border-left-color:#2E9E57;}
+  .prev-venc.gris .prev-venc-est{color:#5a6472;} .prev-venc.amarillo{border-left-color:#E6B400;} .prev-venc.verde{border-left-color:#2E9E57;}
   .prev-venc.aud{border-left-color:#6B4FBB;} .prev-venc.aud .prev-venc-est{color:#6B4FBB;}
   .prev-venc.aud.rojo{border-left-color:#c0392b;} .prev-venc.aud.rojo .prev-venc-est{color:#c0392b;}
   .prev-venc-cab{display:flex;justify-content:space-between;align-items:center;gap:8px;}
