@@ -180,6 +180,52 @@
     aviso._t = setTimeout(() => el.classList.remove('on'), 2600);
   }
 
+  /**
+   * Resultado de un guardado, en grande y en el centro.
+   *
+   * Antes era un aviso de 2,6 s que se iba solo: el técnico seguía con el
+   * próximo equipo sin enterarse de que algo había fallado, y después "lo cargué
+   * y no aparece". Regla: verde se cierra solo (hay que seguir trabajando);
+   * ámbar (quedó en el celular) y rojo (no se guardó) NO se van hasta que el
+   * técnico toca, y vibran distinto para que se note sin mirar la pantalla.
+   */
+  function resultado(tipo, titulo, texto, opts) {
+    const o = opts || {};
+    let el = $('prev-res');
+    if (!el) {
+      el = document.createElement('div');
+      el.id = 'prev-res';
+      document.body.appendChild(el);
+    }
+    clearTimeout(resultado._t);
+    const icono = { ok: 'ti-circle-check', cola: 'ti-cloud-off', error: 'ti-alert-triangle' }[tipo];
+    el.className = 'on ' + tipo;
+    el.innerHTML = `<div class="prev-res-caja" role="alertdialog" aria-live="assertive">
+        <i class="ti ${icono}"></i>
+        <b>${esc(titulo)}</b>
+        ${texto ? `<p>${esc(texto)}</p>` : ''}
+        ${o.reintentar ? '<button class="prev-btn" id="prev-res-re" type="button">Reintentar</button>' : ''}
+        <button class="prev-btn${o.reintentar ? ' prev-sec' : ''}" id="prev-res-ok" type="button">${tipo === 'ok' ? 'Seguir' : 'Entendido'}</button>
+      </div>`;
+    const cerrar = (fn) => {
+      clearTimeout(resultado._t);
+      el.className = '';
+      el.innerHTML = '';
+      if (fn) fn();
+    };
+    $('prev-res-ok').onclick = () => cerrar(o.alCerrar);
+    if (o.reintentar) $('prev-res-re').onclick = () => cerrar(o.reintentar);
+    vibrar(tipo === 'ok' ? 30 : tipo === 'cola' ? [80, 60, 80] : [250, 100, 250]);
+    if (tipo === 'ok') resultado._t = setTimeout(() => cerrar(o.alCerrar), o.ms || 1800);
+  }
+
+  const fechaCorta = (f) => {
+    const m = String(f || '').match(/^(\d{4})-(\d{2})-(\d{2})/);
+    return m ? m[3] + '/' + m[2] + '/' + m[1] : '';
+  };
+  const COLA_TXT = 'Quedó guardado SOLO en este celular y se envía solo cuando haya señal. ' +
+    'Hasta entonces no figura en el sistema: no borres la app ni sus datos.';
+
   function vibrar(ms) {
     try { if (navigator.vibrate) navigator.vibrate(ms || 40); } catch (e) {}
   }
@@ -229,7 +275,15 @@
     const timer = setTimeout(() => ctrl.abort(), o.timeout || 45000);
     o.signal = ctrl.signal;
     try {
-      const r = await fetch(API() + ruta, o);
+      let r;
+      try {
+        r = await fetch(API() + ruta, o);
+      } catch (e) {
+        // "signal is aborted without reason" o "Failed to fetch" no le dicen nada al técnico
+        throw new Error(e && e.name === 'AbortError'
+          ? 'El servidor tardó demasiado en responder'
+          : 'No hay conexión con el servidor');
+      }
       const txt = await r.text();
       let j = null;
       try { j = JSON.parse(txt); } catch (e) {}
@@ -333,6 +387,10 @@
       const r = await api('/inventario?institucion=' + encodeURIComponent(instId) +
                           '&responsable=' + encodeURIComponent(FILTRO()));
       const equipos = r.equipos || [];
+      // las altas que todavía no subieron no vienen del servidor: se conservan
+      COLA.filter((x) => x._tipo === 'alta' && String(x.cuerpo.institucion_id) === String(instId) &&
+          !equipos.some((e) => e.equipo_id === x.equipo_id))
+        .forEach((x) => equipos.push(Object.assign({}, x.cuerpo, { semaforo: 'gris', _altaPendiente: true })));
       await dbSet('kv', { time: Date.now(), equipos }, clave);
       // si mientras bajaba se cambió de institución o de empresa, la memoria no se pisa
       if (claveInventario(cfg.institucion) === clave) INVENTARIO = equipos;
@@ -376,6 +434,8 @@
   }
 
   async function encolar(registro) {
+    // el orden importa: el alta de un equipo tiene que subir antes que su preventivo
+    if (!registro._creado) registro._creado = Date.now();
     await dbSet('cola', registro);
     await cargarCola();
   }
@@ -392,9 +452,18 @@
     const av = $('prev-aviso-cola');
     if (av) {
       av.style.display = COLA.length ? 'block' : 'none';
-      av.textContent = COLA.length === 1
-        ? '1 registro sin enviar. No borres los datos de la app ni cambies de teléfono hasta que se sincronice.'
-        : COLA.length + ' registros sin enviar. No borres los datos de la app ni cambies de teléfono hasta que se sincronicen.';
+      if (!COLA.length) { av.innerHTML = ''; return; }
+      // rojo si alguno ya intentó subir y falló: ahí hay un motivo que leer
+      const fallido = COLA.find((r) => r._intentos);
+      av.classList.toggle('prev-mal', !!fallido);
+      av.innerHTML = `<b>${COLA.length === 1 ? '1 registro sin enviar' : COLA.length + ' registros sin enviar'}</b>
+        <p>Están guardados solo en este celular y todavía no figuran en el sistema.
+           No borres la app ni sus datos hasta que se envíen.</p>
+        ${fallido && fallido._error ? `<p><b>Último error:</b> ${esc(fallido._error)}</p>` : ''}
+        <div class="prev-cola-acc">
+          <button class="prev-btn" type="button" onclick="PREV.sincronizar()">Enviar ahora</button>
+          <button class="prev-btn prev-sec" type="button" onclick="PREV.verCola()">Ver detalle</button>
+        </div>`;
     }
   }
 
@@ -403,14 +472,23 @@
     if (sincronizando) return;
     await cargarCola();
     if (!COLA.length) { if (!silencioso) aviso('No hay nada pendiente'); return; }
-    if (!navigator.onLine) { if (!silencioso) aviso('Sin conexión'); return; }
+    if (!navigator.onLine) {
+      if (!silencioso) resultado('cola', 'Sin señal', 'No se puede enviar ahora. Los registros siguen guardados en este celular.');
+      return;
+    }
 
     sincronizando = true;
     let subidos = 0, fallados = 0;
     try {
-      for (const reg of COLA.slice()) {
+      const orden = (r) => (r._tipo === 'alta' ? 0 : 1);
+      const lista = COLA.slice().sort((a, b) => (orden(a) - orden(b)) || ((a._creado || 0) - (b._creado || 0)));
+      const altasSinSubir = new Set();
+      for (const reg of lista) {
+        // sin su alta en el servidor, el preventivo daría "No existe el equipo"
+        if (reg._tipo !== 'alta' && altasSinSubir.has(reg.equipo_id)) { fallados++; continue; }
         try {
-          if (reg._tipo === 'intervencion') await subirIntervencion(reg);
+          if (reg._tipo === 'alta') await subirAlta(reg);
+          else if (reg._tipo === 'intervencion') await subirIntervencion(reg);
           else if (reg._tipo === 'auditoria') await subirAuditoria(reg);
           else await subirRegistro(reg);
           await dbDel('cola', reg.uuid);
@@ -419,6 +497,7 @@
           // una auditoría que ya no está pendiente (otro oficial la hizo) no se reintenta
           if (reg._tipo === 'auditoria' && e.status === 409) { await dbDel('cola', reg.uuid); continue; }
           fallados++;
+          if (reg._tipo === 'alta') altasSinSubir.add(reg.equipo_id);
           // Se anota siempre el motivo: sin eso, un registro que no sube nunca
           // se queda en la cola sin que nadie sepa por qué.
           reg._error = e.message || 'sin respuesta del servidor';
@@ -430,10 +509,14 @@
       sincronizando = false;
       await cargarCola();
       renderCola();
-      if (!silencioso || subidos) {
-        aviso(subidos ? `${subidos} enviado${subidos > 1 ? 's' : ''}` +
-          (fallados ? `, ${fallados} pendiente${fallados > 1 ? 's' : ''}` : '')
-          : 'No se pudo enviar, quedan en cola');
+      if (!silencioso) {
+        const motivo = (COLA.find((r) => r._error) || {})._error;
+        if (!fallados) resultado('ok', subidos > 1 ? `Se enviaron ${subidos} registros` : 'Se envió 1 registro', 'Ya figura en el sistema.');
+        else resultado('error', `Quedan ${fallados} sin enviar`,
+          (subidos ? `Se enviaron ${subidos}. ` : '') + (motivo ? 'Motivo: ' + motivo + '. ' : '') +
+          'Siguen guardados en este celular; se reintenta solo.');
+      } else if (subidos) {
+        aviso(`${subidos} enviado${subidos > 1 ? 's' : ''}` + (fallados ? `, ${fallados} pendiente${fallados > 1 ? 's' : ''}` : ''));
       }
     }
   }
@@ -446,6 +529,47 @@
    * técnico vale más que la imagen. Ahora el registro se guarda igual y las
    * fotos, si fallan, se reintentan aparte sin arrastrar nada.
    */
+  /** Alta guardada en el celular. Si el equipo ya existía (otro celular), vale igual. */
+  async function subirAlta(reg) {
+    try {
+      await api('/equipo', { method: 'POST', body: reg.cuerpo });
+    } catch (e) {
+      if (e.status !== 409) throw e;
+    }
+    const local = buscarLocal(reg.equipo_id);
+    if (local) delete local._altaPendiente;
+  }
+
+  const altaPendiente = (id) => COLA.some((r) => r._tipo === 'alta' && r.equipo_id === id);
+
+  /**
+   * El alta ya no se pierde por falta de señal. Antes se exigía conexión: arriba
+   * de un techo, con grúa, el técnico cargaba todo, el alta fallaba con un aviso
+   * de dos segundos y los datos se iban. Ahora queda en el celular junto con su
+   * preventivo, y los dos se envían solos (primero el alta) cuando hay señal.
+   */
+  async function altaEnCola(cuerpo, motivo) {
+    await encolar({ _tipo: 'alta', uuid: uuid(), equipo_id: cuerpo.equipo_id, fecha: ahoraLocal(), cuerpo,
+      _error: motivo || undefined });
+    const tipoNuevo = tipoDe(cuerpo.tipo);
+    const local = Object.assign({}, cuerpo, {
+      funcion: (tipoNuevo && tipoNuevo.funcion) || '',
+      empresa_clave: claveEmpresa(cuerpo.empresa),
+      semaforo: 'gris', _altaPendiente: true,
+    });
+    if (String(cfg.institucion) === String(cuerpo.institucion_id) && !buscarLocal(cuerpo.equipo_id)) {
+      INVENTARIO.push(local);
+      const clave = claveInventario(cfg.institucion);
+      const g = await dbGet('kv', clave);
+      await dbSet('kv', { time: g ? g.time : 0, equipos: INVENTARIO }, clave);
+    }
+    resultado('cola', cuerpo.equipo_id + ': alta guardada en el celular',
+      (motivo ? 'No llegó al servidor (' + motivo + '). ' : 'Sin señal. ') +
+      'Hacé el preventivo igual: el alta y el preventivo se envían solos cuando haya señal. ' +
+      'No borres la app ni sus datos.',
+      { alCerrar: () => abrirChecklist(Object.assign({}, local, { tipo: cuerpo.tipo })) });
+  }
+
   async function subirRegistro(reg) {
     const cuerpo = Object.assign({}, reg, { fotos: reg.fotos || [] });
     delete cuerpo.fotos_pendientes;
@@ -497,7 +621,7 @@
                 ' foto(s): ' + (fallo && fallo.message ? fallo.message : 'error al subir'),
       });
       await encolar(soloFotos);
-      aviso('Preventivo guardado. Las fotos quedaron pendientes.');
+      if (r) r._fotosPend = quedan.length;
     }
 
     return r;
@@ -668,14 +792,11 @@
     }
 
     let eq = buscarLocal(id);
-    // Sin señal y sin el equipo en el celular no se puede saber si existe.
-    // Antes se ofrecía darlo de alta como "nuevo" aunque ya estuviera cargado.
-    if (!eq && !navigator.onLine) {
-      aviso('Sin señal y este equipo no está guardado en el celular. Escanealo de nuevo con señal.');
-      mostrar('prev-pant-inicio');
-      return;
-    }
-    if (!eq) {
+    // Sin señal y sin el equipo en el celular no se puede saber si existe. Para
+    // el preventivo se deja cargar igual (queda en el celular y, si ya existía, al
+    // enviarse se usa el que está); para consultar o un trabajo, no.
+    let sinServidor = !eq && !navigator.onLine;
+    if (!eq && !sinServidor) {
       try {
         const r = await api('/equipo/' + encodeURIComponent(id) + '?responsable=' + encodeURIComponent(FILTRO()), { timeout: 15000 });
         eq = r.equipo;
@@ -684,11 +805,7 @@
         if (eq && r.afecta_ambientes) eq._afecta = r.afecta_ambientes;
         recordarEquipo(eq).catch(() => {});
       } catch (e) {
-        if (e.status !== 404) {
-          aviso('Sin señal y este equipo no está guardado en el celular. Escanealo de nuevo con señal.');
-          mostrar('prev-pant-inicio');
-          return;
-        }
+        if (e.status !== 404) sinServidor = true;
       }
     }
 
@@ -708,6 +825,11 @@
       }
       return abrirChecklist(eq);
     }
+    if (sinServidor && modoEscaneo !== 'preventivo') {
+      resultado('cola', 'Sin señal', 'Este equipo no está guardado en el celular. Escanealo de nuevo con señal.',
+        { alCerrar: () => mostrar('prev-pant-inicio') });
+      return;
+    }
     if (modoEscaneo !== 'preventivo') {
       aviso('Ese equipo todavía no está en el sistema. Hacele el primer preventivo.');
       mostrar('prev-pant-inicio');
@@ -718,8 +840,10 @@
       mostrar('prev-pant-inicio');
       return;
     }
+    altaSinServidor = sinServidor;
     abrirAlta(id);
   }
+  let altaSinServidor = false;
 
   /* ── Pantallas ──────────────────────────────────────────────────────── */
   /* En pantallas anchas (computadora) la lista se dibuja como tabla. */
@@ -1303,6 +1427,11 @@
         <p>El código <b>${esc(id)}</b> no está en el sistema. Se da de alta ahora,
            en el momento, y queda listo para el preventivo.</p>
       </div>
+      ${altaSinServidor ? `<div class="prev-card prev-warn">
+        <b>Sin señal</b>
+        <p>No se pudo confirmar si este equipo ya estaba cargado. Cargalo igual: queda
+           guardado en el celular y, si ya existía, al enviarse se usa el que ya está.</p>
+      </div>` : ''}
       ${otraInst ? `<div class="prev-card prev-warn">
         <b>La etiqueta es de ${esc(inst.t)}</b>
         <p>Tenés elegida otra institución. Si el equipo no está en ${esc(inst.t)},
@@ -1576,10 +1705,6 @@
       usuario: FIRMA(),
     };
 
-    if (!navigator.onLine) {
-      aviso('El alta de un equipo nuevo necesita conexión. Anotá el código y volvé con señal.');
-      return;
-    }
     // un técnico que da de alta en un lugar de otra empresa: se le pide confirmar,
     // porque el equipo queda a su nombre y la empresa que corresponde lo ve bloqueado
     if (ROL !== 'oficial' && sugEmpresa && (sugEmpresa.empresas.length || sugEmpresa.personal_propio) &&
@@ -1592,6 +1717,7 @@
       aviso('Elegí la empresa que hace el preventivo «' + planAlta.filter((n) => n.responsable === 'externo')[0].nombre + '».');
       return;
     }
+    if (!navigator.onLine || altaPendiente(cuerpo.equipo_id)) return altaEnCola(cuerpo, '');
     try {
       $('prev-pant-alta').classList.add('cargando');
       const r = await api('/equipo', { method: 'POST', body: cuerpo });
@@ -1616,7 +1742,8 @@
         if (esMioNuevo && !esAjeno(nuevo)) INVENTARIO.push(nuevo);
         await dbSet('kv', { time: Date.now(), equipos: INVENTARIO }, claveInventario(instId));
       }
-      aviso('Equipo dado de alta');
+      resultado('ok', equipoActual.equipo_id + ' dado de alta',
+        'Ahora completá y guardá el preventivo: hasta que lo guardes, el equipo queda en gris.', { ms: 2600 });
       abrirChecklist(Object.assign({}, cuerpo, ficha ? ficha.equipo : {}, { tipo: cuerpo.tipo },
         ficha ? { _checklist: ficha.checklist, _nivel: ficha.nivel } : {}));
     } catch (e) {
@@ -1626,7 +1753,11 @@
         resolverCodigo(equipoActual.equipo_id);
         return;
       }
-      aviso(e.message || 'No se pudo dar de alta');
+      // un corte o un servidor que no responde no es culpa del dato: al celular
+      const permanente = e.status >= 400 && e.status < 500 && e.status !== 429;
+      if (!permanente) return altaEnCola(cuerpo, e.message);
+      resultado('error', 'No se dio de alta', (e.message || 'Error desconocido') +
+        '. El equipo NO quedó cargado. Corregí y volvé a guardar: lo que cargaste sigue en pantalla.');
     } finally {
       $('prev-pant-alta').classList.remove('cargando');
     }
@@ -2162,22 +2293,25 @@
     };
     if (nivelActual !== null) reg.nivel = nivelActual;
 
-    if (!navigator.onLine) {
+    if (!navigator.onLine || altaPendiente(reg.equipo_id)) {
       await encolar(reg);
-      vibrar(30);
-      aviso('Sin señal: guardado para enviar después');
-      volverAEscanear();
+      resultado('cola', navigator.onLine ? 'Preventivo guardado en el celular' : 'Sin señal',
+        (navigator.onLine ? 'Se envía junto con el alta del equipo. ' : '') + COLA_TXT,
+        { alCerrar: () => { if (navigator.onLine) sincronizar(true); volverAEscanear(); } });
       return;
     }
 
     try {
       $('prev-pant-check').classList.add('cargando');
       const r = await subirRegistro(reg);
-      vibrar(30);
-      aviso(r.resultado !== 'desvio' ? 'Preventivo registrado'
-        : (r.correctivo_enviado
-            ? 'Guardado. Se preparó un correctivo para revisión.'
-            : 'Guardado. El desvío quedó registrado, sin pedido de reparación.'));
+      const prox = fechaCorta(r.proximo_venc);
+      resultado('ok', r.resultado !== 'desvio' ? 'Preventivo guardado' : 'Guardado con desvío',
+        [reg.equipo_id + ' ya figura en el sistema.',
+          r.resultado === 'desvio' ? (r.correctivo_enviado ? 'Se preparó un correctivo para revisión.'
+            : 'El desvío quedó registrado, sin pedido de reparación.') : '',
+          prox ? 'Próximo preventivo: ' + prox + '. Mientras esté al día aparece en «Al día».' : '',
+          r._fotosPend ? 'Falta subir ' + r._fotosPend + ' foto(s): quedaron en el celular.' : '',
+        ].filter(Boolean).join(' '), { alCerrar: volverAEscanear, ms: r._fotosPend ? 4000 : 2200 });
       const local = buscarLocal(reg.equipo_id);
       if (local) {
         local.ultimo_preventivo = reg.fecha.slice(0, 10);
@@ -2188,7 +2322,6 @@
           local.semaforo = 'verde';
         }
       }
-      volverAEscanear();
     } catch (e) {
       // Un error 4xx significa que el dato está mal: reintentarlo mil veces no
       // lo va a arreglar, y encolarlo en silencio deja al técnico creyendo que
@@ -2201,8 +2334,8 @@
       reg.origen = 'cola';
       reg._error = e.message || 'sin conexión';
       await encolar(reg);
-      aviso('Sin llegar al servidor: quedó en la cola. ' + (e.message || ''));
-      volverAEscanear();
+      resultado('cola', 'No llegó al servidor', (e.message ? 'Motivo: ' + e.message + '. ' : '') + COLA_TXT,
+        { alCerrar: volverAEscanear, reintentar: () => { sincronizar(false); volverAEscanear(); } });
     } finally {
       $('prev-pant-check').classList.remove('cargando');
     }
@@ -2262,18 +2395,16 @@
 
     if (!navigator.onLine) {
       await encolar(reg);
-      vibrar(30);
-      aviso('Sin señal: la auditoría quedó guardada para enviar después');
+      resultado('cola', 'Sin señal', COLA_TXT);
       return terminar();
     }
 
     try {
       $('prev-pant-check').classList.add('cargando');
       const r = await subirAuditoria(reg);
-      vibrar(30);
-      aviso(r.resultado === 'conforme' ? 'Auditoría registrada: conforme'
-        : r.resultado === 'no_conforme' ? 'Auditoría registrada: no conforme. Le llega al referente.'
-        : 'Auditoría registrada con observaciones. Le llega al referente.');
+      resultado('ok', 'Auditoría guardada', r.resultado === 'conforme' ? 'Resultado: conforme.'
+        : r.resultado === 'no_conforme' ? 'Resultado: no conforme. Le llega al referente.'
+        : 'Con observaciones. Le llega al referente.');
       terminar();
     } catch (e) {
       const permanente = e.status >= 400 && e.status < 500 && e.status !== 429;
@@ -2281,7 +2412,8 @@
       reg.origen = 'cola';
       reg._error = e.message || 'sin conexión';
       await encolar(reg);
-      aviso('Sin llegar al servidor: quedó en la cola. ' + (e.message || ''));
+      resultado('cola', 'No llegó al servidor', (e.message ? 'Motivo: ' + e.message + '. ' : '') + COLA_TXT,
+        { reintentar: () => sincronizar(false) });
       terminar();
     } finally {
       $('prev-pant-check').classList.remove('cargando');
@@ -2323,7 +2455,8 @@
         </div>`;
       cont.scrollIntoView({ behavior: 'smooth', block: 'center' });
     }
-    aviso(e.message || 'No se pudo guardar');
+    resultado('error', 'No se guardó', (e.message || 'Error desconocido') +
+      '. Corregí y volvé a guardar: lo que cargaste sigue en pantalla.');
   }
 
   // Al terminar un equipo, el técnico quiere el siguiente: vuelve directo al
@@ -2560,8 +2693,7 @@
 
     if (!navigator.onLine) {
       await encolar(reg);
-      vibrar(30);
-      aviso('Sin señal: guardado para enviar después');
+      resultado('cola', 'Sin señal', COLA_TXT);
       inicio();
       return;
     }
@@ -2569,15 +2701,18 @@
     try {
       $('prev-pant-trabajo').classList.add('cargando');
       await subirIntervencion(reg);
-      vibrar(30);
-      aviso('Trabajo registrado');
+      resultado('ok', 'Trabajo guardado', reg.equipo_id ? reg.equipo_id + ' ya figura en el sistema.' : '');
       inicio();
     } catch (e) {
       const permanente = e.status >= 400 && e.status < 500 && e.status !== 429;
-      if (permanente) { aviso('No se guardó: ' + e.message); return; }
+      if (permanente) {
+        resultado('error', 'No se guardó', (e.message || 'Error desconocido') + '. Corregí y volvé a guardar.');
+        return;
+      }
       reg._error = e.message || 'sin conexión';
       await encolar(reg);
-      aviso('Sin llegar al servidor: quedó en la cola');
+      resultado('cola', 'No llegó al servidor', (e.message ? 'Motivo: ' + e.message + '. ' : '') + COLA_TXT,
+        { reintentar: () => sincronizar(false) });
       inicio();
     } finally {
       $('prev-pant-trabajo').classList.remove('cargando');
@@ -3110,7 +3245,8 @@
         <div id="prev-diag"></div>
       </div>` + COLA.map((r) => `
       <div class="prev-card">
-        <b>${esc(r.equipo_id)}${r._tipo === 'auditoria' ? ' · auditoría' : ''}</b>
+        <b>${esc(r.equipo_id)} · ${r._tipo === 'auditoria' ? 'auditoría' : r._tipo === 'alta' ? 'alta del equipo'
+          : r._tipo === 'intervencion' ? 'trabajo' : 'preventivo'}</b>
         <p>${esc(String(r.fecha).slice(0, 16).replace('T', ' '))}${
           r.fotos_pendientes && r.fotos_pendientes.length
             ? ` · ${r.fotos_pendientes.length} foto(s)` : ''}</p>
@@ -3388,6 +3524,22 @@
     background:#1a2733;color:#fff;padding:11px 16px;border-radius:10px;font-size:13px;
     opacity:0;transition:.2s;pointer-events:none;z-index:9999;max-width:88%;text-align:center;}
   #prev-toast.on{opacity:1;transform:translateX(-50%) translateY(0);}
+  #prev-res{display:none;position:fixed;inset:0;z-index:10000;background:rgba(10,20,30,.55);
+    align-items:center;justify-content:center;padding:20px;}
+  #prev-res.on{display:flex;}
+  .prev-res-caja{background:#fff;border-radius:16px;padding:22px 20px 16px;max-width:420px;width:100%;
+    text-align:center;border-top:8px solid #27ae60;box-shadow:0 12px 40px rgba(0,0,0,.3);}
+  #prev-res.cola .prev-res-caja{border-top-color:#e67e22;}
+  #prev-res.error .prev-res-caja{border-top-color:#c0392b;}
+  .prev-res-caja i{font-size:52px;display:block;margin-bottom:6px;color:#27ae60;}
+  #prev-res.cola .prev-res-caja i{color:#e67e22;}
+  #prev-res.error .prev-res-caja i{color:#c0392b;}
+  .prev-res-caja b{display:block;font-size:19px;line-height:1.25;margin-bottom:8px;color:#1a2733;}
+  .prev-res-caja p{font-size:15px;line-height:1.4;color:#34495e;margin:0 0 14px;}
+  .prev-res-caja .prev-btn{width:100%;margin-top:6px;}
+  #prev-aviso-cola.prev-mal{border-color:#c0392b;background:#fdecea;}
+  #prev-aviso-cola .prev-cola-acc{display:flex;gap:8px;margin-top:8px;}
+  #prev-aviso-cola .prev-cola-acc .prev-btn{flex:1;margin:0;}
   `;
 
   const HTML = `
@@ -3633,6 +3785,9 @@
 
   /* ── Arranque ───────────────────────────────────────────────────────── */
   async function arrancar() {
+    // Sin esto el navegador puede borrar la cola (iPhone lo hace tras días sin
+    // abrir la app) y con ella preventivos que nunca se enviaron.
+    try { if (navigator.storage && navigator.storage.persist) navigator.storage.persist(); } catch (e) {}
     montar();
     montarEnConfig();
     await cargarData();
