@@ -610,6 +610,9 @@ textarea{resize:vertical;}
 
       <!-- un preventivo abierto -->
       <div id="lec-pdet" style="display:none;padding:0 16px 24px;"></div>
+
+      <!-- edición de los datos del equipo -->
+      <div id="lec-editar" style="display:none;padding:0 16px 24px;"></div>
     </div>
 
     <!-- CONFIG -->
@@ -1061,7 +1064,7 @@ function nombreSubcategoria(id){ return SUBCATEGORIAS[id] || SUBCATEGORIAS[parse
 const TASKS_CLIENT_ID = '479850508735-39oqo31bi7ih99fc1a16kcb0qdsqmlkt.apps.googleusercontent.com';
 const TASKS_SCOPE = 'https://www.googleapis.com/auth/tasks';
 const GT_BUILD = 'GT-v5-clientid'; // marcador de versión para diagnosticar caché
-const APP_BUILD = 'SUP-v8';        // versión de la app; debe coincidir con ?v= del módulo
+const APP_BUILD = 'SUP-v9';        // versión de la app; debe coincidir con ?v= del módulo
 document.addEventListener('DOMContentLoaded', function(){
   const el = document.getElementById('app-build');
   if(el) el.textContent = 'Build ' + APP_BUILD +
@@ -2801,7 +2804,9 @@ document.addEventListener('visibilitychange', ()=>{
 
 // ── LECTOR DE EQUIPOS ────────────────────────────────────────────────
 // Identifica un equipo (por QR o por código escrito) y muestra todo su
-// historial: preventivos, trabajos y desvíos. Solo lectura, no crea nada.
+// historial: preventivos, trabajos y desvíos. Desde la ficha el supervisor puede
+// corregir cualquier dato del equipo (lecEditar): se guarda en el momento y queda
+// registrado con su nombre, así la planilla no hace falta tocarla a mano.
 
 function lecMsg(txt, tipo){
   const el = document.getElementById('lec-msg');
@@ -2818,6 +2823,8 @@ function lecVista(cual){
   const sc  = document.getElementById('lec-pant-scan');
   const fi  = document.getElementById('lec-ficha');
   const pd  = document.getElementById('lec-pdet');
+  const ed  = document.getElementById('lec-editar');
+  if(ed)  ed.style.display  = (cual === 'editar') ? '' : 'none';
   if(ini) ini.style.display = (cual === 'inicio') ? '' : 'none';
   if(sc)  sc.style.display  = (cual === 'scan')   ? '' : 'none';
   if(fi)  fi.style.display  = (cual === 'ficha')  ? '' : 'none';
@@ -2978,6 +2985,10 @@ function lecPintarFicha(cont, id, data){
                   : e.semaforo === 'amarillo' ? 'var(--amber)' : 'var(--green)';
 
   let html = lecBotonVolver();
+  if(lecAviso){
+    html += '<div style="background:var(--green-bg);color:var(--green);border-radius:var(--r-sm);padding:10px 12px;margin-bottom:12px;font-size:13px;font-weight:600;"><i class="ti ti-circle-check" style="margin-right:6px;"></i>' + escapeHtml(lecAviso) + '</div>';
+    lecAviso = '';
+  }
 
   // cabecera del equipo
   html += '<div style="background:var(--surface);border-radius:var(--r);padding:14px 16px;border:0.5px solid var(--border);margin-bottom:12px;">' +
@@ -2987,6 +2998,7 @@ function lecPintarFicha(cont, id, data){
     (ubic ? '<div style="font-size:13px;color:var(--text2);margin-top:2px;">' + escapeHtml(ubic) + '</div>' : '') +
     (e.responsable ? '<div style="font-size:12px;color:var(--text3);margin-top:6px;">' +
       escapeHtml(e.responsable === 'externo' ? 'A cargo de proveedor externo' : 'Mantenimiento propio') + '</div>' : '') +
+    '<button class="bs" style="width:100%;margin-top:12px;" onclick="lecEditar()"><i class="ti ti-edit" style="margin-right:6px;"></i>Editar datos del equipo</button>' +
     '</div>';
 
   // resumen en números
@@ -3157,6 +3169,228 @@ function lecVolverFicha(){
   lecVista('ficha');
   const pant = document.getElementById('s-lector');
   if(pant) pant.scrollTop = lecScrollFicha;
+}
+
+// ── EDICIÓN DE UN EQUIPO ────────────────────────────────────────────
+// Todo lo que se cambia acá se aplica en el acto (el supervisor es quien aprueba)
+// y cada dato queda registrado en la planilla con su nombre, el valor anterior y
+// el nuevo. No se edita el código ni el tipo: los define la etiqueta.
+let LEC_TIPOS = null;     // catálogo de tipos: trae las preguntas del alta de cada uno
+let LEC_EQ = null;        // el equipo que se edita, tal como lo tiene el servidor
+let lecAviso = '';
+let lecGuardando = false;
+
+async function lecTipos(){
+  if(LEC_TIPOS) return LEC_TIPOS;
+  const r = await fetch(PROXY + '/api/preventivo/tipos');
+  if(!r.ok) throw new Error('No se pudo leer el catálogo de tipos (error ' + r.status + ')');
+  LEC_TIPOS = (await r.json()).tipos || [];
+  return LEC_TIPOS;
+}
+
+const lecOpts = (lista, sel, vacio) =>
+  (vacio ? '<option value="">' + escapeHtml(vacio) + '</option>' : '') +
+  lista.map(o => '<option value="' + escapeHtml(o.v) + '"' + (String(o.v) === String(sel) ? ' selected' : '') + '>' + escapeHtml(o.t) + '</option>').join('');
+
+const lecEl = id => document.getElementById('lec-e-' + id);
+const lecVal = id => { const el = lecEl(id); return el ? String(el.value).trim() : ''; };
+const lecTxt = id => { const el = lecEl(id); return el && el.selectedIndex >= 0 ? el.options[el.selectedIndex].text : ''; };
+
+function lecCampoEdit(rotulo, control, ayuda){
+  return '<div class="cfield"><div class="clbl">' + rotulo + '</div>' + control +
+    (ayuda ? '<div style="font-size:11.5px;color:var(--text3);margin-top:5px;">' + ayuda + '</div>' : '') + '</div>';
+}
+const lecInput = (id, valor, extra) =>
+  '<input type="text" id="lec-e-' + id + '" value="' + escapeHtml(valor == null ? '' : valor) + '" ' + (extra || '') + '/>';
+const lecSelect = (id, opciones, alCambiar) =>
+  '<select class="cfg-select" id="lec-e-' + id + '"' + (alCambiar ? ' onchange="' + alCambiar + '"' : '') + '>' + opciones + '</select>';
+
+// Las preguntas propias del tipo (tipo de matafuego, potencia, etc.): se dibujan según su clase.
+function lecPreguntaAlta(c, v){
+  const id = 'lec-d-' + c.campo_id;
+  const rotulo = escapeHtml(c.etiqueta) + (c.unidad ? ' (' + escapeHtml(c.unidad) + ')' : '');
+  let ctl;
+  if(c.tipo_campo === 'opciones'){
+    ctl = '<select class="cfg-select" id="' + id + '"><option value="">—</option>' +
+      c.opciones.map(o => '<option value="' + escapeHtml(o.v) + '"' + (String(v) === o.v ? ' selected' : '') + '>' + escapeHtml(o.t) + '</option>').join('') + '</select>';
+  } else if(c.tipo_campo === 'si_no'){
+    ctl = '<select class="cfg-select" id="' + id + '"><option value="">—</option>' +
+      '<option value="true"' + (String(v) === 'true' ? ' selected' : '') + '>Sí</option>' +
+      '<option value="false"' + (String(v) === 'false' ? ' selected' : '') + '>No</option></select>';
+  } else if(c.tipo_campo === 'numero'){
+    ctl = '<input type="number" inputmode="decimal" step="any" id="' + id + '" value="' + escapeHtml(v == null ? '' : v) + '"/>';
+  } else {
+    ctl = '<input type="text" maxlength="120" id="' + id + '" value="' + escapeHtml(v == null ? '' : v) + '"/>';
+  }
+  return lecCampoEdit(rotulo, ctl, c.ayuda ? escapeHtml(c.ayuda) : '');
+}
+
+async function lecEditar(){
+  const ed = document.getElementById('lec-editar');
+  const id = String((LEC_DATA.equipo || {}).equipo_id || '').toUpperCase();
+  if(!id) return;
+  const pant = document.getElementById('s-lector');
+  lecScrollFicha = pant ? pant.scrollTop : 0;
+  lecVista('editar');
+  if(pant) pant.scrollTop = 0;
+  ed.innerHTML = '<div style="text-align:center;color:var(--text2);padding:30px 0;font-size:14px;">Cargando los datos…</div>';
+  try{
+    // se piden al servidor y no a la ficha: así se edita lo que hay de verdad
+    const [r, tipos] = await Promise.all([
+      fetch(PROXY + '/api/preventivo/equipo/' + encodeURIComponent(id)),
+      lecTipos()
+    ]);
+    if(!r.ok) throw new Error('No se pudo leer el equipo (error ' + r.status + ')');
+    LEC_EQ = (await r.json()).equipo;
+    lecPintarEditar(ed, LEC_EQ, tipos.find(t => t.tipo_id === LEC_EQ.tipo));
+  }catch(e){
+    ed.innerHTML = '<button class="bs" style="width:100%;margin-bottom:14px;" onclick="lecVolverFicha()"><i class="ti ti-arrow-left" style="margin-right:6px;"></i>Volver</button>' +
+      '<div style="text-align:center;color:var(--red);padding:24px 0;font-size:14px;font-weight:600;">' + escapeHtml(e.message || 'No se pudo cargar') + '</div>';
+  }
+}
+
+function lecPintarEditar(cont, eq, tipo){
+  const alta = (tipo && tipo.alta) || [];
+  const enAlta = campo => alta.some(c => c.campo_id === campo);
+  const datos = eq.datos || {};
+  const proveedores = [...new Set(USUARIOS_DERIVABLES.filter(u => u.tipo === 'Proveedor').map(u => u.nombre)
+    .concat(eq.empresa ? [eq.empresa] : []))].sort((a, b) => a.localeCompare(b));
+  const instituciones = INSTITUCIONES_CREAR.some(i => String(i.v) === String(eq.institucion_id)) ? INSTITUCIONES_CREAR
+    : INSTITUCIONES_CREAR.concat([{ v: String(eq.institucion_id), t: eq.institucion || 'Institución ' + eq.institucion_id }]);
+  const lugares = LUGARES_POR_INST[Number(eq.institucion_id)] || [];
+  const lugarActual = lugares.some(l => String(l.v) === String(eq.lugar_id)) ? '' :
+    '<option value="' + escapeHtml(eq.lugar_id == null ? '' : eq.lugar_id) + '" selected>' + escapeHtml(eq.lugar || 'Sin lugar') + ' (actual)</option>';
+  const conNiveles = Array.isArray(eq.niveles) && eq.niveles.length;
+
+  let h = '<button class="bs" style="width:100%;margin-bottom:14px;" onclick="lecVolverFicha()"><i class="ti ti-arrow-left" style="margin-right:6px;"></i>Cancelar</button>';
+  h += '<div style="background:var(--surface);border-radius:var(--r);padding:14px 16px;border:0.5px solid var(--border);margin-bottom:12px;">' +
+    '<div style="font-size:19px;font-weight:700;letter-spacing:0.04em;">' + escapeHtml(eq.equipo_id) + '</div>' +
+    '<div style="font-size:13px;color:var(--text2);margin-top:4px;">' + escapeHtml(lecNombreTipo(eq.tipo)) + '</div>' +
+    '<div style="font-size:12px;color:var(--text3);margin-top:6px;">El código y el tipo salen de la etiqueta y no se cambian. Lo demás se guarda en el acto y queda registrado con tu nombre.</div></div>';
+
+  h += '<div class="sl">Dónde está</div><div class="csec">' +
+    lecCampoEdit('Institución', lecSelect('inst', lecOpts(instituciones, eq.institucion_id), 'lecCambiarInst()'), 'La etiqueta tiene que corresponder a la institución.') +
+    lecCampoEdit('Lugar', lecSelect('lugar', lugarActual + lecOpts(lugares, eq.lugar_id))) +
+    lecCampoEdit('Piso', lecSelect('piso', lecOpts(FLOORS_CREAR, eq.piso_id, eq.piso_id == null ? '—' : ''))) +
+    lecCampoEdit('Dónde está exactamente', lecInput('det', eq.ubicacion_detalle, 'placeholder="Ej: Habitación 312, pared norte"')) +
+    '</div>';
+
+  h += '<div class="sl">El equipo</div><div class="csec">';
+  if(!enAlta('marca'))     h += lecCampoEdit('Marca', lecInput('marca', eq.marca));
+  if(!enAlta('capacidad')) h += lecCampoEdit('Capacidad', lecInput('cap', eq.capacidad));
+  h += alta.map(c => lecPreguntaAlta(c, datos[c.campo_id])).join('');
+  h += lecCampoEdit('Notas', lecInput('notas', eq.notas, 'maxlength="300"'));
+  h += lecCampoEdit('Depende de otro equipo (código)',
+    lecInput('padre', eq.equipo_padre, 'autocapitalize="characters" style="text-transform:uppercase;" placeholder="Ej: ICR-VE-0003"'),
+    'Por ejemplo la unidad exterior de un split. Vacío = no depende de ninguno.');
+  h += '</div>';
+
+  h += '<div class="sl">Mantenimiento</div><div class="csec">' +
+    lecCampoEdit('¿Quién lo mantiene?', lecSelect('emp', '<option value="">Personal propio</option>' +
+      proveedores.map(n => '<option value="' + escapeHtml(n) + '"' + (n === eq.empresa ? ' selected' : '') + '>' + escapeHtml(n) + '</option>').join(''))) +
+    (conNiveles
+      ? lecCampoEdit('Cada cuántos días', '<div style="font-size:13px;color:var(--text2);">Tiene preventivo por niveles: la frecuencia se define en el checklist del tipo.</div>')
+      : lecCampoEdit('Cada cuántos días se hace', '<input type="number" inputmode="numeric" min="1" max="730" id="lec-e-per" value="' + escapeHtml(eq.periodicidad_dias == null ? '' : eq.periodicidad_dias) + '"/>',
+          'Al cambiarlo se recalcula el próximo vencimiento.')) +
+    lecCampoEdit('Criticidad del ambiente', lecSelect('crit',
+      '<option value="normal"' + (eq.criticidad !== 'critico' ? ' selected' : '') + '>Normal</option>' +
+      '<option value="critico"' + (eq.criticidad === 'critico' ? ' selected' : '') + '>Crítico</option>')) +
+    lecCampoEdit('Estado', lecSelect('estado',
+      '<option value="activo"' + (eq.estado_equipo !== 'fuera_servicio' ? ' selected' : '') + '>En servicio</option>' +
+      '<option value="fuera_servicio"' + (eq.estado_equipo === 'fuera_servicio' ? ' selected' : '') + '>Dado de baja</option>')) +
+    lecCampoEdit('Motivo de la baja', lecInput('baja', eq.motivo_baja, 'placeholder="Solo si está dado de baja"')) +
+    '</div>';
+
+  h += '<div class="csec">' + lecCampoEdit('¿Por qué lo cambiás? (opcional)', lecInput('motivo', '', 'placeholder="Ej: estaba mal cargado"')) + '</div>';
+  h += '<div id="lec-e-msg" style="display:none;margin:0 0 12px;font-size:13px;text-align:center;font-weight:600;padding:10px;border-radius:var(--r-sm);background:#FEE2E2;color:#B91C1C;"></div>';
+  h += '<button class="bp" id="lec-e-guardar" onclick="lecGuardarEdicion()"><i class="ti ti-device-floppy" style="margin-right:8px;"></i>Guardar cambios</button>';
+  h += '<div style="font-size:11px;color:var(--text3);text-align:center;margin-top:8px;">Firma: ' + escapeHtml(lecFirma()) + '</div>';
+  cont.innerHTML = h;
+}
+
+// Al cambiar la institución, los lugares son los de esa institución.
+function lecCambiarInst(){
+  const lugares = LUGARES_POR_INST[Number(lecVal('inst'))] || [];
+  lecEl('lugar').innerHTML = lecOpts(lugares, '');
+}
+
+function lecFirma(){ return 'Supervisor · ' + sectorInfo(SECTOR_ID).ref; }
+
+function lecErrorEdicion(txt){
+  const m = document.getElementById('lec-e-msg');
+  if(!m) return;
+  m.textContent = txt;
+  m.style.display = txt ? 'block' : 'none';
+  if(txt) m.scrollIntoView({block:'center', behavior:'smooth'});
+}
+
+async function lecGuardarEdicion(){
+  if(lecGuardando || !LEC_EQ) return;
+  const eq = LEC_EQ;
+  const campos = {};
+  const cambia = (id, previo) => lecVal(id) !== String(previo == null ? '' : previo).trim();
+
+  if(String(lecVal('inst')) !== String(eq.institucion_id)){
+    campos.institucion_id = lecVal('inst'); campos.institucion = lecTxt('inst');
+  }
+  if(lecVal('lugar') !== '' && String(lecVal('lugar')) !== String(eq.lugar_id)){
+    campos.lugar_id = lecVal('lugar'); campos.lugar = lecTxt('lugar');
+  }
+  if(lecVal('piso') !== '' && String(lecVal('piso')) !== String(eq.piso_id)){
+    campos.piso_id = lecVal('piso'); campos.piso = lecTxt('piso');
+  }
+  if(cambia('det', eq.ubicacion_detalle)) campos.ubicacion_detalle = lecVal('det');
+  if(lecEl('marca') && cambia('marca', eq.marca)) campos.marca = lecVal('marca');
+  if(lecEl('cap') && cambia('cap', eq.capacidad)) campos.capacidad = lecVal('cap');
+  if(cambia('notas', eq.notas)) campos.notas = lecVal('notas');
+  if(cambia('padre', eq.equipo_padre)) campos.equipo_padre = lecVal('padre').toUpperCase();
+  if(lecVal('emp') !== (eq.empresa || '')) campos.empresa = lecVal('emp');
+  if(lecEl('per') && cambia('per', eq.periodicidad_dias)){
+    const n = Number(lecVal('per'));
+    if(!Number.isInteger(n) || n < 1 || n > 730){ lecErrorEdicion('Los días tienen que ser un número entre 1 y 730.'); return; }
+    campos.periodicidad_dias = String(n);
+  }
+  if(lecVal('crit') !== eq.criticidad) campos.criticidad = lecVal('crit');
+  if(lecVal('estado') !== (eq.estado_equipo || 'activo')) campos.estado_equipo = lecVal('estado');
+  if(cambia('baja', eq.motivo_baja)) campos.motivo_baja = lecVal('baja');
+  if(campos.estado_equipo === 'fuera_servicio' && !(campos.motivo_baja || eq.motivo_baja)){
+    lecErrorEdicion('Para dar de baja el equipo escribí el motivo.'); return;
+  }
+
+  // las preguntas del alta: solo viaja lo que cambió (un vacío borra el dato)
+  const tipo = (LEC_TIPOS || []).find(t => t.tipo_id === eq.tipo);
+  const cambiados = {};
+  for(const c of ((tipo && tipo.alta) || [])){
+    const el = document.getElementById('lec-d-' + c.campo_id);
+    if(!el) continue;
+    const previo = (eq.datos || {})[c.campo_id];
+    const ahora = String(el.value).trim();
+    if(ahora !== String(previo == null ? '' : previo)) cambiados[c.campo_id] = ahora;
+  }
+  if(Object.keys(cambiados).length) campos.datos = cambiados;
+
+  if(!Object.keys(campos).length){ lecErrorEdicion('No cambiaste nada.'); return; }
+
+  lecErrorEdicion('');
+  lecGuardando = true;
+  const btn = document.getElementById('lec-e-guardar');
+  if(btn){ btn.disabled = true; btn.innerHTML = 'Guardando…'; }
+  try{
+    const r = await fetch(PROXY + '/api/preventivo/cambio', {
+      method:'POST',
+      headers:{'Content-Type':'application/json'},
+      body: JSON.stringify({ equipo_id: eq.equipo_id, solicitado_por: lecFirma(), rol:'supervisor', motivo: lecVal('motivo'), campos })
+    });
+    const j = await r.json().catch(() => ({}));
+    if(!r.ok || j.ok === false) throw new Error(j.error || ('Error ' + r.status));
+    lecAviso = j.mensaje || 'Cambios guardados';
+    lecGuardando = false;
+    lecVerHistorial(eq.equipo_id);
+  }catch(e){
+    lecGuardando = false;
+    if(btn){ btn.disabled = false; btn.innerHTML = '<i class="ti ti-device-floppy" style="margin-right:8px;"></i>Guardar cambios'; }
+    lecErrorEdicion('No se pudo guardar: ' + (e.message === 'Failed to fetch' ? 'sin conexión con el servidor' : e.message));
+  }
 }
 
 // ── FUNCIÓN PRUEBA: DERIVACIÓN CON IA ───
