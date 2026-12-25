@@ -17,7 +17,7 @@
   if (window.__BANDEJA_CARGADA) return;
   window.__BANDEJA_CARGADA = true;
 
-  var BUILD = 'BAN-v6';
+  var BUILD = 'BAN-v7';
 
   var $ = function (id) { return document.getElementById(id); };
   var esc = function (s) {
@@ -43,22 +43,25 @@
     return (s && s.ref) || c.mi_email || 'referente';
   };
 
-  /**
-   * Solo lo del sector que está configurado en Config. Cada sector (A, B, C, E)
-   * tiene sus instituciones —las mismas que usa el resto de la app en
-   * FACILITY_SECTOR—, y acá no tiene que aparecer nada de las demás.
-   * Se calcula cada vez que se consulta, así un cambio de sector en Config
-   * se nota sin recargar. Un sector sin instituciones asignadas no muestra nada.
-   * Solo si la app no trae ese mapa (no debería pasar) se pide sin filtro.
-   */
-  function alcance(ruta) {
+  /** Instituciones (ids) del sector elegido; null si la app no trae el mapa. */
+  function idsSector() {
     var mapa = null;
     try { mapa = (typeof FACILITY_SECTOR !== 'undefined') ? FACILITY_SECTOR : null; } catch (e) {}
-    if (!mapa) return ruta;
+    if (!mapa) return null;
     var sector = null;
     try { sector = (typeof SECTOR_ID !== 'undefined') ? SECTOR_ID : null; } catch (e) {}
     sector = Number(sector || cfg().sector_id || 2);
-    var ids = Object.keys(mapa).filter(function (k) { return Number(mapa[k]) === sector; });
+    return Object.keys(mapa).filter(function (k) { return Number(mapa[k]) === sector; }).map(Number);
+  }
+
+  /**
+   * Solo lo del sector que está configurado en Config. Se calcula cada vez que
+   * se consulta, así un cambio de sector se nota sin recargar. Un sector sin
+   * instituciones asignadas no muestra nada.
+   */
+  function alcance(ruta) {
+    var ids = idsSector();
+    if (!ids) return ruta;
     return ruta + (ruta.indexOf('?') === -1 ? '?' : '&') + 'instituciones=' + (ids.length ? ids.join(',') : '0');
   }
 
@@ -391,11 +394,223 @@
     setTimeout(cargar, 600);
   }
 
+  /* ── estado de preventivos y auditorías del sector ──────────────── */
+  var TURNO = 0;            // descarta respuestas viejas (p. ej. tras cambiar de sector)
+  var DIAS_RECIENTE = 30;
+  var MAX_FILAS = 40;
+
+  var simple = function (s) {
+    return String(s || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase().trim();
+  };
+  var plural = function (n, uno, varios) { return n + ' ' + (n === 1 ? uno : varios); };
+  var diaMes = function (iso) {
+    var p = String(iso || '').slice(0, 10).split('-');
+    return p.length === 3 ? p[2] + '/' + p[1] : '';
+  };
+  function reciente(iso) {
+    var t = Date.parse(String(iso || '').slice(0, 10) + 'T00:00:00');
+    return !isNaN(t) && Date.now() - t <= (DIAS_RECIENTE + 1) * 864e5;
+  }
+  function textoDias(d) {
+    if (d === null || d === undefined) return 'sin fecha';
+    if (d < 0) return 'venció hace ' + Math.abs(d) + ' d';
+    return d === 0 ? 'vence hoy' : 'vence en ' + d + ' d';
+  }
+  function caja(n, texto, color) {
+    return '<div class="ban-num"><b style="color:' + color + '">' + n + '</b><span>' + texto + '</span></div>';
+  }
+  function fila(titulo, derecha, detalle) {
+    return '<div class="ban-fila"><div class="ban-cab"><span class="ban-id">' + esc(titulo) + '</span>' +
+      '<span class="ban-fecha">' + esc(derecha) + '</span></div>' +
+      (detalle ? '<div class="ban-ubi">' + esc(detalle) + '</div>' : '') + '</div>';
+  }
+  function lista(titulo, items, pintarUno) {
+    if (!items.length) return '';
+    var resto = items.length - MAX_FILAS;
+    return '<details class="ban-det"><summary>' + titulo + ' (' + items.length + ')</summary>' +
+      items.slice(0, MAX_FILAS).map(pintarUno).join('') +
+      (resto > 0 ? '<div class="ban-ubi">y ' + resto + ' más: verlos en el Panel de control</div>' : '') +
+      '</details>';
+  }
+  function lugarDe(x) {
+    return [x.institucion, x.lugar, x.piso, x.ubicacion_detalle].filter(Boolean).join(' · ');
+  }
+
+  function cargarEstado() {
+    var turno = ++TURNO;
+    var est = $('ban-estado'), aud = $('ban-aud'), ofi = $('ban-ofi');
+    if (!est || !aud || !ofi) return;
+    var ids = idsSector() || [];
+    // tras cambiar de sector no se muestran los datos del anterior mientras carga
+    if (est.getAttribute('data-sector') !== ids.join()) {
+      est.setAttribute('data-sector', ids.join());
+      est.innerHTML = aud.innerHTML = ofi.innerHTML = '';
+    }
+    if (!ids.length) {
+      est.innerHTML = '<div class="ban-vacio">Este sector no tiene instituciones asignadas.</div>';
+      return;
+    }
+    if (!est.innerHTML) est.innerHTML = '<div class="ban-cargando">Cargando estado…</div>';
+
+    var fallo = function (que) {
+      return function (e) {
+        return { error: '<div class="ban-card ban-mal"><b>No se pudo consultar ' + que + '</b><p>' +
+          esc(e.message) + '</p></div>' };
+      };
+    };
+
+    // al_dia=1: además de lo que requiere atención, los que están al día
+    var equipos = pedir('/semaforo?responsable=oficial&al_dia=1').then(function (r) {
+      return { items: (r.atencion || []).concat(r.al_dia || []).filter(function (x) {
+        return ids.indexOf(Number(x.institucion_id)) !== -1;
+      }) };
+    }).catch(fallo('los preventivos'));
+
+    // el resumen de auditorías se pide de a una institución
+    var auditorias = Promise.all(ids.map(function (id) {
+      return pedir('/auditoria/resumen?institucion=' + id);
+    })).then(function (rs) {
+      var t = { habilitada: false, pendientes: [], recientes: [], enCola: 0, liberadas: 0, hechas: 0, revisar: 0 };
+      rs.forEach(function (r) {
+        if (!r || !r.habilitada) return;
+        t.habilitada = true;
+        t.enCola += r.en_cola || 0;
+        t.liberadas += (r.semana && r.semana.liberadas) || 0;
+        t.hechas += (r.semana && r.semana.hechas) || 0;
+        t.revisar += (r.para_revisar || []).length;
+        t.pendientes = t.pendientes.concat((r.activas || []).filter(function (a) { return a.estado === 'pendiente'; }));
+        t.recientes = t.recientes.concat(r.recientes || []);
+      });
+      return t;
+    }).catch(fallo('las auditorías'));
+
+    equipos.then(function (r) {
+      if (turno !== TURNO) return;
+      est.innerHTML = r.error || pintarEstado(r.items);
+    });
+    auditorias.then(function (r) {
+      if (turno !== TURNO) return;
+      aud.innerHTML = r.error || pintarAuditorias(r);
+    });
+    Promise.all([equipos, auditorias]).then(function (rs) {
+      if (turno !== TURNO) return;
+      ofi.innerHTML = pintarOficiales(rs[0].items || [], rs[1].recientes || []);
+    });
+  }
+
+  function pintarEstado(items) {
+    var por = { rojo: [], amarillo: [], gris: [], verde: [] };
+    items.forEach(function (x) { (por[x.semaforo] || por.rojo).push(x); });
+    var uno = function (x) {
+      var cuando = x.semaforo === 'gris' ? 'sin 1er preventivo' : textoDias(x.dias_restantes);
+      var ultimo = x.ultimo_preventivo
+        ? ' · Último ' + diaMes(x.ultimo_preventivo) + (x.ultimo_usuario ? ' por ' + x.ultimo_usuario : '')
+        : '';
+      return fila(x.equipo_id, cuando, lugarDe(x) + ultimo);
+    };
+    return '<div class="ban-tit2">Preventivos de los oficiales</div>' +
+      (items.length
+        ? '<div class="ban-nums">' +
+            caja(por.rojo.length, 'Vencidos', '#c0392b') +
+            caja(por.amarillo.length, 'Por vencer', '#B8791A') +
+            caja(por.verde.length, 'Al día', '#166F45') +
+            caja(por.gris.length, 'Sin 1º', '#8a93a0') +
+          '</div>' +
+          lista('Vencidos', por.rojo, uno) +
+          lista('Por vencer', por.amarillo, uno) +
+          lista('Sin primer preventivo', por.gris, uno)
+        : '<div class="ban-vacio">No hay equipos a cargo de oficiales en este sector.</div>');
+  }
+
+  function pintarAuditorias(t) {
+    if (!t.habilitada) return '';
+    var vencidas = t.pendientes.filter(function (a) { return a.dias !== null && a.dias < 0; }).length;
+    var orden = t.pendientes.slice().sort(function (a, b) {
+      return (a.dias === null ? 999 : a.dias) - (b.dias === null ? 999 : b.dias);
+    });
+    var hechas = t.recientes.slice().sort(function (a, b) {
+      return String(b.fecha_auditoria).localeCompare(String(a.fecha_auditoria));
+    }).filter(function (a) { return reciente(a.fecha_auditoria); });
+
+    return '<div class="ban-tit2">Auditorías</div>' +
+      '<div class="ban-nums">' +
+        caja(t.pendientes.length, 'Pendientes', '#0060D6') +
+        caja(vencidas, 'Vencidas', '#c0392b') +
+        caja(t.hechas + '/' + t.liberadas, 'Hechas semana', '#166F45') +
+        caja(t.enCola, 'En cola', '#8a93a0') +
+      '</div>' +
+      (t.revisar ? '<div class="ban-alcance">' + plural(t.revisar, 'observación', 'observaciones') +
+        ' sin revisar (se revisan en el Panel de control)</div>' : '') +
+      lista('Pendientes', orden, function (a) {
+        return fila(a.equipo_id, textoDias(a.dias),
+          [a.equipo_referencia, a.proveedor].filter(Boolean).join(' · '));
+      }) +
+      lista('Hechas en ' + DIAS_RECIENTE + ' días', hechas, function (a) {
+        return fila(a.equipo_id, diaMes(a.fecha_auditoria),
+          [String(a.resultado || '').replace(/_/g, ' '), a.auditor, a.proveedor].filter(Boolean).join(' · '));
+      });
+  }
+
+  /**
+   * Los preventivos no se asignan a una persona: acá se cuenta quién hizo el
+   * último de cada equipo y quién hizo cada auditoría.
+   */
+  function pintarOficiales(items, auditadas) {
+    var oficiales = [];
+    try { oficiales = window.misOficiales ? window.misOficiales() : []; } catch (e) {}
+    var filas = oficiales.map(function (o) {
+      return { nombre: o.nombre, clave: simple(o.nombre), prev: 0, aud: 0, ultimo: '' };
+    });
+    var otros = {};
+
+    function de(firma) {
+      var f = simple(firma);
+      if (!f) return null;
+      for (var i = 0; i < filas.length; i++) {
+        if (filas[i].clave && f.indexOf(filas[i].clave) !== -1) return filas[i];
+      }
+      return otros[f] || (otros[f] = { nombre: firma, prev: 0, aud: 0, ultimo: '' });
+    }
+    function anotar(firma, fecha, campo) {
+      var p = de(firma);
+      if (!p || !reciente(fecha)) return;
+      p[campo]++;
+      var dia = String(fecha).slice(0, 10);
+      if (dia > p.ultimo) p.ultimo = dia;
+    }
+
+    items.forEach(function (x) { anotar(x.ultimo_usuario, x.ultimo_preventivo, 'prev'); });
+    auditadas.forEach(function (a) { anotar(a.auditor, a.fecha_auditoria, 'aud'); });
+
+    var extra = Object.keys(otros).map(function (k) { return otros[k]; })
+      .filter(function (p) { return p.prev || p.aud; });
+    var todas = filas.concat(extra);
+    if (!todas.length) return '';
+
+    return '<div class="ban-tit2">Por oficial · últimos ' + DIAS_RECIENTE + ' días</div>' +
+      '<div class="ban-card">' + todas.map(function (p) {
+        return fila(p.nombre, p.ultimo ? 'último ' + diaMes(p.ultimo) : 'sin actividad',
+          plural(p.prev, 'equipo con preventivo', 'equipos con preventivo') + ' · ' +
+          plural(p.aud, 'auditoría', 'auditorías'));
+      }).join('') + '</div>';
+  }
+
   /* ── montaje ────────────────────────────────────────────────────── */
   var CSS = '' +
   '#s-bandeja{padding:14px 14px 90px;}' +
   '.ban-tit{font-size:19px;font-weight:800;letter-spacing:-.02em;margin:0 0 4px;}' +
   '.ban-sub{font-size:13px;color:#5a6472;margin:0 0 16px;line-height:1.5;}' +
+  '.ban-tit2{font-size:15px;font-weight:800;margin:4px 0 8px;}' +
+  '.ban-nums{display:flex;gap:6px;margin-bottom:8px;}' +
+  '.ban-num{flex:1;background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:9px 4px;text-align:center;}' +
+  '.ban-num b{display:block;font-size:20px;}' +
+  '.ban-num span{font-size:11px;color:#5a6472;}' +
+  '.ban-det{background:#fff;border:1px solid #e3e8ef;border-radius:10px;padding:0 12px;margin-bottom:8px;}' +
+  '.ban-det summary{padding:11px 0;font-size:13.5px;font-weight:700;cursor:pointer;}' +
+  '.ban-fila{border-top:1px solid #eef1f5;padding:8px 0;}' +
+  '.ban-card .ban-fila:first-child{border-top:0;padding-top:0;}' +
+  '#ban-ofi .ban-id{font-family:inherit;font-size:14px;}' +
+  '#ban-estado,#ban-aud,#ban-ofi{margin-bottom:16px;}' +
   '.ban-card{background:#fff;border:1px solid #e3e8ef;border-radius:12px;padding:14px;margin-bottom:12px;}' +
   '.ban-card b{display:block;margin-bottom:4px;font-size:14px;}' +
   '.ban-card p{margin:4px 0;font-size:13px;color:#5a6472;line-height:1.45;}' +
@@ -449,11 +664,14 @@
     div.className = 'screen';
     div.id = 's-bandeja';
     div.innerHTML =
+      '<div id="ban-estado"></div>' +
+      '<div id="ban-aud"></div>' +
+      '<div id="ban-ofi"></div>' +
       '<div class="ban-tit">Correctivos para revisar</div>' +
       '<p class="ban-sub">Los detectó el preventivo. No se abre ningún ticket solo: ' +
       'vos decidís cuál va a trabajo.</p>' +
       '<div id="ban-cuerpo"></div>' +
-      '<button class="ban-btn" style="margin-top:6px" onclick="BANDEJA.cargar()">Actualizar</button>';
+      '<button class="ban-btn" style="margin-top:6px" onclick="BANDEJA.cargar();BANDEJA.estado()">Actualizar</button>';
     cont.appendChild(div);
 
     if (!$('ban-toast')) {
@@ -494,9 +712,10 @@
       $('s-bandeja').classList.add('active');
     }
     cargar();
+    cargarEstado();
   }
 
-  window.BANDEJA = { abrir: abrir, cargar: cargar, build: BUILD };
+  window.BANDEJA = { abrir: abrir, cargar: cargar, estado: cargarEstado, build: BUILD };
 
   function arrancar() {
     montar();
@@ -514,7 +733,7 @@
 
   document.addEventListener('visibilitychange', function () {
     if (document.visibilityState === 'visible' && $('s-bandeja') &&
-        $('s-bandeja').classList.contains('active')) cargar();
+        $('s-bandeja').classList.contains('active')) { cargar(); cargarEstado(); }
   });
 
   if (document.readyState === 'loading') {
